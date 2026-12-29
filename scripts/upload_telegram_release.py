@@ -4,26 +4,20 @@ Upload a release binary (any size — automatically split into 18 MB chunks for
 Telegram Bot API's 20 MB getFile download limit) to @cineaniplex1_bot and
 register the chunk file_ids in https://www.cineaniplex.my.id/api/releases.
 
-Usage:
-  set TELEGRAM_BOT_TOKEN=...
-  set TELEGRAM_CHAT_ID=7790356921
-  python scripts/upload_telegram_release.py \
-    --file CineAniPlex-Setup.exe \
-    --slug CineAniPlex-Setup.exe \
-    --platform windows \
-    --label "Windows Installer" \
-    --version 1.1.9
+Includes automatic retry with exponential backoff on transient TCP resets.
 """
 import argparse
 import hashlib
 import json
 import os
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
 CHUNK_SIZE = 18 * 1024 * 1024  # 18 MB (safe under Telegram Bot API's 20 MB getFile cap)
 SITE_API = "https://www.cineaniplex.my.id/api/releases"
+MAX_RETRIES = 5
 
 
 def upload_chunk(token: str, chat_id: str, data: bytes, filename: str, caption: str) -> str:
@@ -48,36 +42,55 @@ def upload_chunk(token: str, chat_id: str, data: bytes, filename: str, caption: 
     parts.append(f"\r\n--{boundary}--\r\n".encode("utf-8"))
     body = b"".join(parts)
 
-    req = urllib.request.Request(
-        f"https://api.telegram.org/bot{token}/sendDocument",
-        data=body,
-        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=180) as resp:
-        res = json.loads(resp.read().decode("utf-8"))
-    if not res.get("ok"):
-        raise RuntimeError(f"Telegram upload failed: {res}")
-    doc = res["result"].get("document") or {}
-    file_id = doc.get("file_id")
-    if not file_id:
-        raise RuntimeError(f"No file_id returned: {res}")
-    return file_id
+    last_err = None
+    for attempt in range(1, MAX_RETRIES + 1):
+        try:
+            req = urllib.request.Request(
+                f"https://api.telegram.org/bot{token}/sendDocument",
+                data=body,
+                headers={
+                    "Content-Type": f"multipart/form-data; boundary={boundary}",
+                    "User-Agent": "CineAniPlex-Uploader/1.0",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=180) as resp:
+                res = json.loads(resp.read().decode("utf-8"))
+            if not res.get("ok"):
+                raise RuntimeError(f"Telegram upload failed: {res}")
+            doc = res["result"].get("document") or {}
+            file_id = doc.get("file_id")
+            if not file_id:
+                raise RuntimeError(f"No file_id returned: {res}")
+            return file_id
+        except Exception as ex:
+            last_err = ex
+            wait = min(15, 2 * attempt)
+            print(f"  WARN: {filename} attempt {attempt}/{MAX_RETRIES} failed: {ex} (retry in {wait}s)", file=sys.stderr)
+            time.sleep(wait)
+    raise RuntimeError(f"Failed uploading {filename} after {MAX_RETRIES} attempts: {last_err}")
 
 
 def register_release(api_secret: str, payload: dict) -> dict:
-    req = urllib.request.Request(
-        SITE_API,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "User-Agent": "CineAniPlex-Uploader/1.0",
-            "x-release-secret": api_secret,
-        },
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    last_err = None
+    for attempt in range(1, MAX_RETRIES + 1):
+        try:
+            req = urllib.request.Request(
+                SITE_API,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json",
+                    "User-Agent": "CineAniPlex-Uploader/1.0",
+                    "x-release-secret": api_secret,
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except Exception as ex:
+            last_err = ex
+            time.sleep(2 * attempt)
+    raise RuntimeError(f"Failed registering release after {MAX_RETRIES} attempts: {last_err}")
 
 
 def main():
