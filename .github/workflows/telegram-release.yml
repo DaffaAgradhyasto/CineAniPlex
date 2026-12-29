@@ -1,0 +1,60 @@
+name: Sync Releases to Telegram Storage
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to sync (e.g. v1.1.9)'
+        required: false
+        default: 'latest'
+
+jobs:
+  sync-telegram:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Download release assets and upload to Telegram Bot API
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          TAG="${{ github.event.release.tag_name || inputs.tag || 'latest' }}"
+          mkdir -p /tmp/release-assets
+          if [ "$TAG" = "latest" ]; then
+            gh release download --dir /tmp/release-assets --clobber
+            VERSION="$(gh release view --json tagName --jq '.tagName' | sed 's/^v//')"
+          else
+            gh release download "$TAG" --dir /tmp/release-assets --clobber
+            VERSION="${TAG#v}"
+          fi
+          ls -lh /tmp/release-assets
+          for f in /tmp/release-assets/*; do
+            [ -f "$f" ] || continue
+            name="$(basename "$f")"
+            platform="other"
+            case "$name" in
+              *Setup.exe|*Windows.zip) platform="windows" ;;
+              *Android*.apk) platform="android" ;;
+              *macos.dmg) platform="macos" ;;
+              *AppImage) platform="linux" ;;
+              *tvos*.ipa) platform="apple-tv" ;;
+              *.ipa) platform="ios" ;;
+              *webos*.ipk) platform="lg-tv" ;;
+              *tizen*.wgt|*tizen*.tpk) platform="samsung-tv" ;;
+            esac
+            echo "Syncing $name ($platform, v$VERSION)..."
+            python scripts/upload_telegram_release.py \
+              --file "$f" \
+              --slug "$name" \
+              --platform "$platform" \
+              --label "$name" \
+              --version "$VERSION"
+          done
