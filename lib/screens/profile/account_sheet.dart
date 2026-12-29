@@ -1,11 +1,14 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/layout.dart';
 import '../../core/theme.dart';
 import '../../data/account/account.dart';
+import '../../data/net.dart';
 import '../../widgets/common.dart';
 import '../../widgets/liquid.dart';
 import '../../core/look.dart';
@@ -63,6 +66,7 @@ class _AccountFormState extends State<_AccountForm> {
   final _current = TextEditingController(); // change password: the current one
   bool _showPassword = false;
   bool _busy = false;
+  bool _googleBusy = false;
   String? _error;
 
   // forgot password: 0 = off, 1 = ask for the email, 2 = enter the code and a new password
@@ -181,6 +185,38 @@ class _AccountFormState extends State<_AccountForm> {
       if (mounted) setState(() => _error = Account.describe(e, signingIn: !_register && !_change));
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _googleSignIn() async {
+    if (_googleBusy) return;
+    setState(() {
+      _googleBusy = true;
+      _error = null;
+    });
+    try {
+      final res = await netClient
+          .get(Uri.parse('$accountServer/api/auth/google/config'))
+          .timeout(const Duration(seconds: 10));
+      final data = json.decode(res.body) as Map<String, dynamic>;
+      if (data['configured'] == true && data['clientId'] is String) {
+        await launchUrl(Uri.parse('$accountServer/'), mode: LaunchMode.externalApplication);
+        if (mounted) {
+          showToast(
+            context,
+            const Text('Complete Google Sign-In in your browser, then sign in here.', style: TextStyle(fontSize: 13)),
+            icon: Icons.open_in_browser_rounded,
+          );
+        }
+      } else {
+        if (mounted) {
+          setState(() => _error = 'Google Sign-In is ready on the server — waiting for GOOGLE_CLIENT_ID to be configured.');
+        }
+      }
+    } catch (_) {
+      if (mounted) setState(() => _error = "Couldn't reach server to check Google Sign-In.");
+    } finally {
+      if (mounted) setState(() => _googleBusy = false);
     }
   }
 
@@ -474,6 +510,22 @@ class _AccountFormState extends State<_AccountForm> {
               onTap: _submit,
             ),
           ),
+          if (!_change && _reset == 0) ...[
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(46),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                side: BorderSide(color: CineAniPlexColors.ink.withValues(alpha: .16)),
+                foregroundColor: CineAniPlexColors.text,
+              ),
+              onPressed: _googleBusy ? null : _googleSignIn,
+              icon: _googleBusy
+                  ? SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2, color: CineAniPlexColors.text))
+                  : const Icon(Icons.g_mobiledata_rounded, size: 24),
+              label: const Text('Continue with Google', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+            ),
+          ],
           if (!_change) ...[
             const SizedBox(height: 14),
             Center(

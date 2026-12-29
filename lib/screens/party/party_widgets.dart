@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
@@ -11,7 +9,7 @@ import '../../core/layout.dart';
 import '../../core/theme.dart';
 import '../../data/account/account.dart';
 import '../../data/app_settings.dart';
-import '../../data/net.dart';
+import '../../data/media_upload.dart';
 import '../../data/party/alerts.dart' show PartyMutes;
 import '../../data/party/friends.dart';
 import '../../data/party/party.dart';
@@ -884,63 +882,35 @@ class _BannerDialogState extends State<_BannerDialog> {
     super.dispose();
   }
 
-  String? _mimeForExt(String path) {
-    final lower = path.toLowerCase();
-    if (lower.endsWith('.png')) return 'image/png';
-    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
-    if (lower.endsWith('.webp')) return 'image/webp';
-    if (lower.endsWith('.gif')) return 'image/gif';
-    if (lower.endsWith('.mp4')) return 'video/mp4';
-    if (lower.endsWith('.webm')) return 'video/webm';
-    return null;
-  }
-
-  Future<void> _uploadLocalFile() async {
-    final rawPath = _filePathCtrl.text.trim().replaceAll('"', '');
-    if (rawPath.isEmpty) {
-      setState(() => _error = 'Enter a local file path (PNG, JPG, WebP, GIF, MP4, or WebM).');
-      return;
-    }
-    final file = File(rawPath);
-    if (!file.existsSync()) {
-      setState(() => _error = 'File not found at that path.');
-      return;
-    }
-    final mime = _mimeForExt(rawPath);
-    if (mime == null) {
-      setState(() => _error = 'Unsupported file. Use PNG, JPG, WebP, GIF, MP4, or WebM.');
-      return;
-    }
-    final bytes = await file.readAsBytes();
-    if (bytes.length > 18 * 1024 * 1024) {
-      setState(() => _error = 'File is larger than 18 MB limit.');
-      return;
-    }
-    final token = Account.pb.authStore.token;
-    if (token.isEmpty) {
-      setState(() => _error = 'Please sign in first to upload media.');
-      return;
-    }
+  Future<void> _pickAndUpload() async {
     setState(() {
       _uploading = true;
       _error = null;
     });
     try {
-      final fname = rawPath.split(RegExp(r'[\\/]')).last;
-      final res = await netClient.post(
-        Uri.parse('$accountServer/api/media/upload'),
-        headers: {
-          'Authorization': 'Bearer $token',
-          'Content-Type': mime,
-          'X-File-Name': fname,
-        },
-        body: bytes,
-      ).timeout(const Duration(seconds: 60));
-      final data = jsonDecode(res.body) as Map<String, dynamic>;
-      if (res.statusCode != 200 || data['ok'] != true || data['url'] is! String) {
-        throw '${data['error'] ?? 'Upload failed (HTTP ${res.statusCode})'}';
+      final picked = await pickLocalMedia(allowVideo: true);
+      if (picked == null) {
+        if (mounted) setState(() => _uploading = false);
+        return;
       }
-      await _save(data['url'] as String);
+      _filePathCtrl.text = picked;
+      final url = await uploadLocalMediaFile(picked, allowVideo: true);
+      await _save(url);
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  Future<void> _uploadLocalFile() async {
+    setState(() {
+      _uploading = true;
+      _error = null;
+    });
+    try {
+      final url = await uploadLocalMediaFile(_filePathCtrl.text, allowVideo: true);
+      await _save(url);
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
     } finally {
@@ -994,6 +964,18 @@ class _BannerDialogState extends State<_BannerDialog> {
                 children: [
                   const Text('Upload from device', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 8),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: Colors.black,
+                    ),
+                    onPressed: (_busy || _uploading) ? null : _pickAndUpload,
+                    icon: _uploading
+                        ? const SizedBox.square(dimension: 15, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
+                        : const Icon(Icons.photo_library_rounded, size: 17),
+                    label: Text(_uploading ? 'Uploading…' : 'Choose from gallery / files', style: const TextStyle(fontWeight: FontWeight.w800)),
+                  ),
+                  const SizedBox(height: 10),
                   Row(
                     children: [
                       Expanded(
@@ -1002,7 +984,7 @@ class _BannerDialogState extends State<_BannerDialog> {
                           style: const TextStyle(fontSize: 12.5),
                           decoration: InputDecoration(
                             isDense: true,
-                            hintText: '/path/to/banner.gif or .mp4 / .png',
+                            hintText: 'Or paste local file path (.gif, .mp4, .png)',
                             hintStyle: TextStyle(fontSize: 12, color: CineAniPlexColors.textFaint),
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                             contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
@@ -1011,11 +993,9 @@ class _BannerDialogState extends State<_BannerDialog> {
                       ),
                       const SizedBox(width: 8),
                       FilledButton(
-                        style: FilledButton.styleFrom(backgroundColor: const Color(0xFF2AABEE), foregroundColor: Colors.white),
+                        style: FilledButton.styleFrom(backgroundColor: CineAniPlexColors.accent, foregroundColor: Colors.white),
                         onPressed: (_busy || _uploading) ? null : _uploadLocalFile,
-                        child: _uploading
-                            ? const SizedBox.square(dimension: 15, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                            : const Text('Upload', style: TextStyle(fontWeight: FontWeight.w700)),
+                        child: const Text('Upload', style: TextStyle(fontWeight: FontWeight.w700)),
                       ),
                     ],
                   ),

@@ -1,10 +1,11 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../core/layout.dart';
 import '../../core/theme.dart';
 import '../../core/tv_theme.dart';
 import '../../data/app_settings.dart';
+import '../../data/media_upload.dart';
 import '../../data/profiles/profiles.dart';
 import '../../dpad/dpad_root.dart' show backBindings;
 import '../../dpad/dpad_traversal.dart';
@@ -189,7 +190,7 @@ class _WhoIsWatchingPageState extends State<WhoIsWatchingPage> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          SvgPicture.asset('assets/brand/cineaniplex_helm.svg', width: phone ? 36 : (tv ? 42 : 46), height: phone ? 36 : (tv ? 42 : 46)),
+                          Image.asset('assets/brand/cineaniplex_mark.png', width: phone ? 42 : (tv ? 48 : 52), height: phone ? 42 : (tv ? 48 : 52), fit: BoxFit.contain),
                           SizedBox(height: phone ? 18 : (tv ? 14 : 26)),
                           Text(
                             _manage ? 'Manage profiles' : "Who's watching?",
@@ -215,6 +216,8 @@ class _WhoIsWatchingPageState extends State<WhoIsWatchingPage> {
                                   _Tile(
                                     name: p.name,
                                     color: Color(Profiles.colors[p.color % Profiles.colors.length]),
+                                    avatarUrl: p.avatarUrl,
+                                    bannerUrl: p.bannerUrl,
                                     size: size,
                                     inUse: p.id.isEmpty || p.id == Profiles.active.value,
                                     editing: _manage,
@@ -297,6 +300,8 @@ class _Tile extends StatelessWidget {
     required this.onTap,
     this.onHold,
     this.color,
+    this.avatarUrl = '',
+    this.bannerUrl = '',
     this.inUse = false,
     this.editing = false,
     this.add = false,
@@ -304,6 +309,8 @@ class _Tile extends StatelessWidget {
   });
   final String name;
   final Color? color;
+  final String avatarUrl;
+  final String bannerUrl;
   final double size;
   final bool inUse;
   final bool editing;
@@ -337,7 +344,7 @@ class _Tile extends StatelessWidget {
                 duration: const Duration(milliseconds: 180),
                 width: size,
                 height: size,
-                // (the ring round it is the app's own focus ring; no shadow: a TV draws no blurs)
+                clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
                   color: add ? CineAniPlexColors.ink.withValues(alpha: hovered ? .12 : .05) : null,
                   borderRadius: radius,
@@ -349,15 +356,33 @@ class _Tile extends StatelessWidget {
                 child: add
                     ? Icon(Icons.add_rounded, size: size * .4, color: hovered ? CineAniPlexColors.text : CineAniPlexColors.textDim)
                     : Stack(fit: StackFit.expand, alignment: Alignment.center, children: [
-                        // (in Manage profiles the pencil takes the letter's place)
-                        if (!editing) Center(child: Text(
-                          name.characters.first.toUpperCase(),
-                          style: TextStyle(
-                            fontSize: size * .46,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
+                        if (bannerUrl.isNotEmpty && avatarUrl.isEmpty)
+                          Opacity(
+                            opacity: .42,
+                            child: CachedNetworkImage(imageUrl: bannerUrl, fit: BoxFit.cover, errorWidget: (_, _, _) => const SizedBox.shrink()),
                           ),
-                        )),
+                        if (avatarUrl.isNotEmpty)
+                          CachedNetworkImage(
+                            imageUrl: avatarUrl,
+                            fit: BoxFit.cover,
+                            errorWidget: (_, _, _) => Center(
+                              child: Text(
+                                name.characters.first.toUpperCase(),
+                                style: TextStyle(fontSize: size * .46, fontWeight: FontWeight.w800, color: Colors.white),
+                              ),
+                            ),
+                          )
+                        else if (!editing)
+                          Center(
+                            child: Text(
+                              name.characters.first.toUpperCase(),
+                              style: TextStyle(
+                                fontSize: size * .46,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
                         if (editing)
                           Positioned.fill(
                             child: DecoratedBox(
@@ -411,8 +436,13 @@ class _ProfileDialog extends StatefulWidget {
 class _ProfileDialogState extends State<_ProfileDialog> {
   late final _name = TextEditingController(text: widget.profile?.name ?? '');
   late int _color = widget.profile?.color ?? (Profiles.list.value.length.clamp(1, Profiles.colors.length - 1));
+  late String _avatarUrl = widget.profile?.avatarUrl ?? '';
+  late String _bannerUrl = widget.profile?.bannerUrl ?? '';
   bool _copy = true;
   bool _busy = false;
+  bool _uploadingAvatar = false;
+  bool _uploadingBanner = false;
+  String? _mediaError;
 
   bool get _new => widget.profile == null;
 
@@ -422,15 +452,54 @@ class _ProfileDialogState extends State<_ProfileDialog> {
     super.dispose();
   }
 
+  Future<void> _uploadFor({required bool banner}) async {
+    setState(() {
+      if (banner) {
+        _uploadingBanner = true;
+      } else {
+        _uploadingAvatar = true;
+      }
+      _mediaError = null;
+    });
+    try {
+      final path = await pickLocalMedia(allowVideo: banner);
+      if (path == null) return;
+      final url = await uploadLocalMediaFile(path, allowVideo: banner);
+      if (!mounted) return;
+      setState(() {
+        if (banner) {
+          _bannerUrl = url;
+        } else {
+          _avatarUrl = url;
+        }
+      });
+    } catch (e) {
+      if (mounted) setState(() => _mediaError = '$e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _uploadingBanner = false;
+          _uploadingAvatar = false;
+        });
+      }
+    }
+  }
+
   Future<void> _save() async {
-    if (_busy) return;
+    if (_busy || _uploadingAvatar || _uploadingBanner) return;
     final name = _name.text.trim();
     setState(() => _busy = true);
     if (_new) {
       final keys = {for (final k in AppSettings.keys) if (!k.startsWith('profile.')) k};
-      await Profiles.add(name, color: _color, copySettings: _copy, settingKeys: keys, youName: widget.youName);
+      final created = await Profiles.add(name, color: _color, copySettings: _copy, settingKeys: keys, youName: widget.youName);
+      if (created != null && (_avatarUrl.isNotEmpty || _bannerUrl.isNotEmpty)) {
+        await Profiles.updateMedia(created.id, avatarUrl: _avatarUrl, bannerUrl: _bannerUrl);
+      }
     } else {
-      await Profiles.rename(widget.profile!.id, name: name.isEmpty ? null : name, color: _color);
+      await Profiles.rename(widget.profile!.id, name: name.isEmpty ? null : name, color: _color, avatarUrl: _avatarUrl, bannerUrl: _bannerUrl);
+      if (widget.profile!.id == Profiles.active.value && _avatarUrl.isNotEmpty) {
+        AppSettings.avatarUrl.set(_avatarUrl);
+      }
     }
     if (mounted) Navigator.of(context).pop('saved');
   }
@@ -477,6 +546,76 @@ class _ProfileDialogState extends State<_ProfileDialog> {
           decoration: const InputDecoration(labelText: 'Name', counterText: ''),
           onSubmitted: (_) => _save(),
         ),
+        const SizedBox(height: 18),
+        Text('Photo & Banner', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: CineAniPlexColors.textDim)),
+        const SizedBox(height: 10),
+        Container(
+          height: 86,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            color: Color(Profiles.colors[_color % Profiles.colors.length]).withValues(alpha: .35),
+          ),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (_bannerUrl.isNotEmpty)
+                CachedNetworkImage(imageUrl: _bannerUrl, fit: BoxFit.cover, errorWidget: (_, _, _) => const SizedBox.shrink()),
+              Positioned(
+                left: 12,
+                bottom: 10,
+                child: Container(
+                  width: 54,
+                  height: 54,
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Color(Profiles.colors[_color % Profiles.colors.length]),
+                    border: Border.all(color: Colors.black54, width: 2),
+                  ),
+                  child: _avatarUrl.isNotEmpty
+                      ? CachedNetworkImage(imageUrl: _avatarUrl, fit: BoxFit.cover, errorWidget: (_, _, _) => const Icon(Icons.person_rounded, color: Colors.white))
+                      : Center(
+                          child: Text(
+                            (_name.text.trim().isNotEmpty ? _name.text.trim() : (p?.name ?? 'P')).characters.first.toUpperCase(),
+                            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Colors.white),
+                          ),
+                        ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            PillButton(
+              icon: _uploadingAvatar ? Icons.hourglass_top_rounded : Icons.photo_camera_outlined,
+              label: _uploadingAvatar ? 'Uploading…' : 'Upload photo',
+              onTap: (_uploadingAvatar || _uploadingBanner) ? () {} : () => _uploadFor(banner: false),
+            ),
+            PillButton(
+              icon: _uploadingBanner ? Icons.hourglass_top_rounded : Icons.panorama_outlined,
+              label: _uploadingBanner ? 'Uploading…' : 'Upload banner',
+              onTap: (_uploadingAvatar || _uploadingBanner) ? () {} : () => _uploadFor(banner: true),
+            ),
+            if (_avatarUrl.isNotEmpty || _bannerUrl.isNotEmpty)
+              PillButton(
+                icon: Icons.close_rounded,
+                label: 'Clear media',
+                onTap: () => setState(() {
+                  _avatarUrl = '';
+                  _bannerUrl = '';
+                }),
+              ),
+          ],
+        ),
+        if (_mediaError != null) ...[
+          const SizedBox(height: 6),
+          Text(_mediaError!, style: const TextStyle(fontSize: 12, color: Color(0xFFFF8A8C))),
+        ],
         const SizedBox(height: 18),
         Text('Colour', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: CineAniPlexColors.textDim)),
         const SizedBox(height: 10),

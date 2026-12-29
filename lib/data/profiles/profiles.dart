@@ -26,20 +26,46 @@ import '../trackers/token_store.dart';
 import '../trackers/tracker.dart';
 
 class Profile {
-  const Profile({required this.id, required this.name, this.color = 0});
+  const Profile({
+    required this.id,
+    required this.name,
+    this.color = 0,
+    this.avatarUrl = '',
+    this.bannerUrl = '',
+  });
   final String id;
   final String name;
 
   /// Which of [Profiles.colors] its picture is.
   final int color;
+  final String avatarUrl;
+  final String bannerUrl;
 
-  Map<String, Object?> toJson() => {'id': id, 'name': name, 'color': color};
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'name': name,
+    'color': color,
+    if (avatarUrl.isNotEmpty) 'avatarUrl': avatarUrl,
+    if (bannerUrl.isNotEmpty) 'bannerUrl': bannerUrl,
+  };
   static Profile? fromJson(Object? j) {
     if (j is! Map || j['id'] is! String) return null;
-    return Profile(id: j['id'] as String, name: '${j['name'] ?? 'Profile'}', color: (j['color'] as num?)?.toInt() ?? 0);
+    return Profile(
+      id: j['id'] as String,
+      name: '${j['name'] ?? 'Profile'}',
+      color: (j['color'] as num?)?.toInt() ?? 0,
+      avatarUrl: '${j['avatarUrl'] ?? ''}',
+      bannerUrl: '${j['bannerUrl'] ?? ''}',
+    );
   }
 
-  Profile copyWith({String? name, int? color}) => Profile(id: id, name: name ?? this.name, color: color ?? this.color);
+  Profile copyWith({String? name, int? color, String? avatarUrl, String? bannerUrl}) => Profile(
+    id: id,
+    name: name ?? this.name,
+    color: color ?? this.color,
+    avatarUrl: avatarUrl ?? this.avatarUrl,
+    bannerUrl: bannerUrl ?? this.bannerUrl,
+  );
 }
 
 abstract final class Profiles {
@@ -63,6 +89,9 @@ abstract final class Profiles {
 
   /// Ask "Who's watching?" each time CineAniPlex opens (with two profiles or more).
   static final ask = ValueNotifier<bool>(true);
+
+  /// Fires when the profile list changes (triggers AccountSync).
+  static final revision = ValueNotifier<int>(0);
 
   static Profile? get current => list.value.where((p) => p.id == active.value).firstOrNull;
 
@@ -128,6 +157,40 @@ abstract final class Profiles {
     await prefs.setString(_listKey, json.encode([for (final p in list.value) p.toJson()]));
     if (active.value != null) await prefs.setString(_activeKey, active.value!);
     await prefs.setBool(_askKey, ask.value);
+    revision.value++;
+  }
+
+  static Future<void> updateMedia(String id, {String? avatarUrl, String? bannerUrl}) async {
+    list.value = [
+      for (final p in list.value)
+        p.id == id ? p.copyWith(avatarUrl: avatarUrl, bannerUrl: bannerUrl) : p,
+    ];
+    await _save();
+  }
+
+  static Future<Map<String, Map<String, dynamic>>> syncSnapshot() async => {
+    for (final p in list.value) p.id: Map<String, dynamic>.from(p.toJson()),
+  };
+
+  static Future<void> syncApply(String key, Map<String, dynamic>? data) async {
+    final current = [...list.value];
+    if (data == null) {
+      if (current.length <= 1 || key == active.value) return;
+      current.removeWhere((p) => p.id == key);
+      list.value = current;
+    } else {
+      final incoming = Profile.fromJson({...data, 'id': key});
+      if (incoming == null) return;
+      final idx = current.indexWhere((p) => p.id == key);
+      if (idx >= 0) {
+        current[idx] = incoming;
+      } else if (current.length < most) {
+        current.add(incoming);
+      }
+      list.value = current;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_listKey, json.encode([for (final p in list.value) p.toJson()]));
   }
 
   static Future<void> setAsk(bool on) async {
@@ -171,8 +234,13 @@ abstract final class Profiles {
     return p;
   }
 
-  static Future<void> rename(String id, {String? name, int? color}) async {
-    list.value = [for (final p in list.value) p.id == id ? p.copyWith(name: name, color: color) : p];
+  static Future<void> rename(String id, {String? name, int? color, String? avatarUrl, String? bannerUrl}) async {
+    list.value = [
+      for (final p in list.value)
+        p.id == id
+            ? p.copyWith(name: name, color: color, avatarUrl: avatarUrl, bannerUrl: bannerUrl)
+            : p,
+    ];
     await _save();
   }
 

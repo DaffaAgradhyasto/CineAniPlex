@@ -57,7 +57,11 @@ class AccountUser {
 class Account {
   static late final PocketBase pb;
   static final user = ValueNotifier<AccountUser?>(null);
+  static final deviceBanned = ValueNotifier<bool>(false);
+  static final deviceMuted = ValueNotifier<bool>(false);
+  static Timer? _heartbeatTimer;
   static const _key = 'cineaniplex.auth';
+  static const _deviceIdKey = 'device.install_id';
   static bool _pulling = false;
   static Timer? _pushTimer;
 
@@ -292,5 +296,42 @@ class Account {
     if (signingIn && e.statusCode == 400) return 'Wrong email, username or password.';
     final msg = e.response['message'];
     return msg is String && msg.isNotEmpty ? msg : 'Something went wrong. Try again.';
+  }
+
+  /// Registers this client with the Super Developer Admin Portal (/api/device/heartbeat)
+  /// so online devices, bans, and mutes are enforced live across every platform.
+  static Future<void> startHeartbeat() async {
+    _heartbeatTimer?.cancel();
+    await _sendHeartbeat();
+    _heartbeatTimer = Timer.periodic(const Duration(minutes: 5), (_) => unawaited(_sendHeartbeat()));
+  }
+
+  static Future<void> _sendHeartbeat() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      var deviceId = prefs.getString(_deviceIdKey) ?? '';
+      if (deviceId.isEmpty) {
+        deviceId = 'dev_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
+        await prefs.setString(_deviceIdKey, deviceId);
+      }
+      final label = user.value?.username.isNotEmpty == true ? '@${user.value!.username}' : AppSettings.displayName.value;
+      final res = await netClient
+          .post(
+            Uri.parse('$accountServer/api/device/heartbeat'),
+            headers: {'Content-Type': 'application/json'},
+            body: json.encode({
+              'deviceId': deviceId,
+              'label': label,
+              'platform': kIsWeb ? 'web' : defaultTargetPlatform.name,
+              'appVersion': '1.3.1',
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode == 200) {
+        final j = json.decode(res.body) as Map<String, dynamic>;
+        deviceBanned.value = j['banned'] == true;
+        deviceMuted.value = j['muted'] == true;
+      }
+    } catch (_) {}
   }
 }

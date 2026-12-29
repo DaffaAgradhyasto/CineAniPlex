@@ -823,6 +823,53 @@ class TrackerHub {
     return _connected(TrackerId.wetrakr, t);
   }
 
+  /// Fires when a tracker connects or disconnects (triggers AccountSync).
+  static final syncRevision = ValueNotifier<int>(0);
+
+  /// Snapshot of connected tracker tokens so connecting once syncs to every device.
+  static Future<Map<String, Map<String, dynamic>>> syncSnapshot() async {
+    final out = <String, Map<String, dynamic>>{};
+    for (final id in TrackerId.values) {
+      final t = await TokenStore.read(id);
+      if (t != null) out[id.name] = t.toJson();
+    }
+    return out;
+  }
+
+  /// Applies a synced tracker token if newer than local (or removes when null).
+  static Future<void> syncApply(String key, Map<String, dynamic>? data) async {
+    TrackerId? id;
+    for (final v in TrackerId.values) {
+      if (v.name == key) {
+        id = v;
+        break;
+      }
+    }
+    if (id == null) return;
+    final targetId = id;
+    if (data == null) {
+      await TokenStore.delete(targetId);
+      _set(targetId, (s) => TrackerState(configured: s.configured));
+      return;
+    }
+    try {
+      final incoming = TrackerToken.fromJson(data);
+      final local = await TokenStore.read(targetId);
+      if (local != null && local.createdAt.isAfter(incoming.createdAt)) return;
+      await TokenStore.write(targetId, incoming);
+      _set(
+        targetId,
+        (s) => s.copyWith(
+          connected: true,
+          userName: incoming.userName,
+          reconnect: false,
+          clearNote: true,
+          expiresSoon: targetId == TrackerId.anilist && incoming.expiresWithin(const Duration(days: 14)),
+        ),
+      );
+    } catch (_) {}
+  }
+
   static Future<String> _connected(TrackerId id, TrackerToken t) async {
     await TokenStore.write(id, t);
     Outbox.releaseAuth(id);
@@ -836,6 +883,7 @@ class TrackerHub {
         expiresSoon: id == TrackerId.anilist && t.expiresWithin(const Duration(days: 14)),
       ),
     );
+    syncRevision.value++;
     unawaited(_pump());
     // what was watched there lately comes in now, not at the next start
     unawaited(WatchedSync.pull(on: _watchedOn, only: id, force: true));
@@ -864,5 +912,6 @@ class TrackerHub {
       _sessions.clear();
     }
     _set(id, (s) => TrackerState(configured: s.configured));
+    syncRevision.value++;
   }
 }

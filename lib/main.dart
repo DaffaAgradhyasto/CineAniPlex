@@ -308,9 +308,23 @@ Future<void> _prepare() async {
       changes: Debrid.syncRevision,
       timeOf: (d) => (d['u'] as num?)?.toInt(),
     ),
+    SyncSource(
+      kind: 'profiles',
+      snapshot: Profiles.syncSnapshot,
+      apply: Profiles.syncApply,
+      changes: Profiles.revision,
+    ),
+    SyncSource(
+      kind: 'connected_services',
+      snapshot: TrackerHub.syncSnapshot,
+      apply: TrackerHub.syncApply,
+      changes: TrackerHub.syncRevision,
+      timeOf: (d) => (d['createdAt'] as num?)?.toInt(),
+    ),
     ...MusicLibrary.syncSources,
   ];
   await AccountSync.initialize(syncSources).then<void>((_) {}, onError: _startFailed);
+  unawaited(Account.startHeartbeat());
   unawaited(LanBubbleSync.initialize(syncSources));
   // Trakt, Simkl, AniList: sign-ins on this device, and updates still waiting to go out
   unawaited(TrackerHub.initialize());

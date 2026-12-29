@@ -10,6 +10,7 @@ import '../../core/theme.dart';
 import '../../data/account/account.dart';
 import '../../data/app_settings.dart';
 import '../../data/catalog/tmdb.dart';
+import '../../data/media_upload.dart';
 import '../../widgets/common.dart';
 import '../../widgets/section_chrome.dart';
 import '../party/party_widgets.dart';
@@ -55,10 +56,13 @@ class _AvatarPickerState extends State<_AvatarPicker> {
   static final _casts = <String, Future<List<_Character>>>{};
   static Future<List<_NetflixSet>>? _netflixSets;
 
-  int _source = 0; // 0 Netflix, 1 TMDB, 2 image link
+  int _source = 0; // 0 Netflix, 1 TMDB, 2 image link, 3 device upload
   bool get _netflix => _source == 0;
   String? _link; // a link that loaded, ready to use
   bool _saving = false;
+  bool _uploading = false;
+  String? _uploadError;
+  final _uploadPath = TextEditingController();
   late final Future<List<_NetflixSet>> _netflixAll = _netflixSets ??= _loadNetflix();
 
   static Future<List<_NetflixSet>> _loadNetflix() async {
@@ -113,6 +117,7 @@ class _AvatarPickerState extends State<_AvatarPicker> {
   void dispose() {
     _debounce?.cancel();
     _search.dispose();
+    _uploadPath.dispose();
     super.dispose();
   }
 
@@ -175,6 +180,124 @@ class _AvatarPickerState extends State<_AvatarPicker> {
       }
     }
   }
+
+  Future<void> _pickAndUploadAvatar() async {
+    setState(() {
+      _uploading = true;
+      _uploadError = null;
+    });
+    try {
+      final picked = await pickLocalMedia(allowVideo: false);
+      if (picked == null) {
+        if (mounted) setState(() => _uploading = false);
+        return;
+      }
+      _uploadPath.text = picked;
+      final url = await uploadLocalMediaFile(picked, allowVideo: false);
+      if (Account.signedIn) {
+        await Account.updateProfile({'avatarUrl': url, 'avatarLabel': 'Custom photo'});
+      }
+      AppSettings.avatarUrl.set(url);
+      AppSettings.avatarLabel.set('Custom photo');
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) setState(() => _uploadError = '$e');
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  Future<void> _uploadAvatarPath() async {
+    setState(() {
+      _uploading = true;
+      _uploadError = null;
+    });
+    try {
+      final url = await uploadLocalMediaFile(_uploadPath.text, allowVideo: false);
+      if (Account.signedIn) {
+        await Account.updateProfile({'avatarUrl': url, 'avatarLabel': 'Custom photo'});
+      }
+      AppSettings.avatarUrl.set(url);
+      AppSettings.avatarLabel.set('Custom photo');
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) setState(() => _uploadError = '$e');
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  Widget _uploadTab() => SingleChildScrollView(
+    padding: const EdgeInsets.fromLTRB(22, 24, 22, 24),
+    child: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Center(child: ProfileAvatar(size: 96)),
+            const SizedBox(height: 18),
+            const Text(
+              'Upload profile photo',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Choose any PNG, JPG, WebP, or animated GIF from your device (max 18 MB). Synced across all your devices.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12.5, color: CineAniPlexColors.textDim),
+            ),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.white,
+                foregroundColor: Colors.black,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+              ),
+              onPressed: _uploading ? null : _pickAndUploadAvatar,
+              icon: _uploading
+                  ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
+                  : const Icon(Icons.photo_library_rounded, size: 18),
+              label: Text(_uploading ? 'Uploading…' : 'Choose from gallery / files', style: const TextStyle(fontWeight: FontWeight.w800)),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _uploadPath,
+                    style: const TextStyle(fontSize: 12.5),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      hintText: 'Or enter local file path (.png, .jpg, .gif)',
+                      hintStyle: TextStyle(fontSize: 12, color: CineAniPlexColors.textFaint),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: CineAniPlexColors.accent, foregroundColor: Colors.white),
+                  onPressed: _uploading ? null : _uploadAvatarPath,
+                  child: const Text('Upload', style: TextStyle(fontWeight: FontWeight.w700)),
+                ),
+              ],
+            ),
+            if (_uploadError != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                _uploadError!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 12.5, color: Color(0xFFFF8A8C), fontWeight: FontWeight.w600),
+              ),
+            ],
+          ],
+        ),
+      ),
+    ),
+  );
 
   Widget _linkTab() {
     final current = AppSettings.avatarUrl.value ?? '';
@@ -256,7 +379,9 @@ class _AvatarPickerState extends State<_AvatarPicker> {
               padding: const EdgeInsets.fromLTRB(22, 14, 22, 0),
               child: _SourceSwitch(source: _source, onChanged: (v) => setState(() => _source = v)),
             ),
-            if (_source == 2)
+            if (_source == 3)
+              Expanded(child: _uploadTab())
+            else if (_source == 2)
               Expanded(child: _linkTab())
             else ...[
               Padding(
@@ -415,6 +540,7 @@ class _SourceSwitch extends StatelessWidget {
           for (final (v, label, sub, dot) in [
             (0, 'Netflix', 'Profile icons', Color(0xFFE50914)),
             (1, 'TMDB', 'Cast photos', Color(0xFF01B4E4)),
+            (3, 'Upload', 'From device', Color(0xFFFF2E43)),
             (2, 'Link', 'Any image URL', CineAniPlexColors.accent),
           ])
             Pressable(

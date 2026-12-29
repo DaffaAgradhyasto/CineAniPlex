@@ -76,6 +76,7 @@ class MainActivity : FlutterActivity() {
   private var pendingVoice: MethodChannel.Result? = null
   private var pendingFile: MethodChannel.Result? = null
   private var pendingFileIsBook = false
+  private var pendingFileIsMedia = false
 
   private fun speechIntent(prompt: String?): Intent =
     Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -642,14 +643,23 @@ class MainActivity : FlutterActivity() {
     // permission is needed and the name's language ("Film.en.srt") still counts.
     // "pickBook": the same for a book of your own (an EPUB, for Novels): a bigger file is let in.
     MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cineaniplex/files").setMethodCallHandler { call, result ->
-      if (call.method != "pickSubtitle" && call.method != "pickBook") {
+      val isMedia = call.method == "pickMedia" || call.method == "pickImage"
+      if (call.method != "pickSubtitle" && call.method != "pickBook" && !isMedia) {
         result.notImplemented()
         return@setMethodCallHandler
       }
       pendingFileIsBook = call.method == "pickBook"
+      pendingFileIsMedia = isMedia
       val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
         .addCategory(Intent.CATEGORY_OPENABLE)
-        .setType("*/*")
+      when (call.method) {
+        "pickImage" -> intent.type = "image/*"
+        "pickMedia" -> {
+          intent.type = "*/*"
+          intent.putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
+        }
+        else -> intent.type = "*/*"
+      }
       if (intent.resolveActivity(packageManager) == null) {
         result.error("UNAVAILABLE", "This device has no file picker.", null)
         return@setMethodCallHandler
@@ -786,8 +796,9 @@ class MainActivity : FlutterActivity() {
       }
       // (copied off the main thread: a file on a cloud drive downloads as it is read)
       val book = pendingFileIsBook
+      val media = pendingFileIsMedia
       Thread {
-        val copied = runCatching { copyPicked(uri, book) }
+        val copied = runCatching { copyPicked(uri, book, media) }
         runOnUiThread {
           copied.fold(
             onSuccess = { answer.success(it) },
@@ -803,8 +814,22 @@ class MainActivity : FlutterActivity() {
   }
 
   /** A picked document, copied into cache/picked under its own name: its path. */
-  private fun copyPicked(uri: android.net.Uri, book: Boolean = false): String {
-    val unnamed = if (book) "book.epub" else "subtitle.srt"
+  private fun copyPicked(uri: android.net.Uri, book: Boolean = false, media: Boolean = false): String {
+    val unnamed = when {
+      book -> "book.epub"
+      media -> {
+        val m = contentResolver.getType(uri)?.lowercase() ?: ""
+        when {
+          m.contains("png") -> "upload.png"
+          m.contains("webp") -> "upload.webp"
+          m.contains("gif") -> "upload.gif"
+          m.contains("mp4") -> "upload.mp4"
+          m.contains("webm") -> "upload.webm"
+          else -> "upload.jpg"
+        }
+      }
+      else -> "subtitle.srt"
+    }
     var name = unnamed
     contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
       if (c.moveToFirst()) c.getString(0)?.takeIf { it.isNotBlank() }?.let { name = it }
@@ -814,6 +839,11 @@ class MainActivity : FlutterActivity() {
     val dir = File(cacheDir, "picked").apply { mkdirs() }
     dir.listFiles()?.forEach { it.delete() }
     val out = File(dir, name)
+    val maxBytes = when {
+      book -> MAX_BOOK_BYTES
+      media -> MAX_MEDIA_BYTES
+      else -> MAX_PICKED_BYTES
+    }
     val input = contentResolver.openInputStream(uri) ?: throw IllegalStateException("The file could not be opened.")
     input.use { src ->
       out.outputStream().use { dst ->
@@ -823,8 +853,14 @@ class MainActivity : FlutterActivity() {
           val n = src.read(buf)
           if (n < 0) break
           total += n
-          if (total > (if (book) MAX_BOOK_BYTES else MAX_PICKED_BYTES)) {
-            throw IllegalStateException(if (book) "That file is too big to be a book." else "That file is too big for a subtitle.")
+          if (total > maxBytes) {
+            throw IllegalStateException(
+              when {
+                book -> "That file is too big to be a book."
+                media -> "File is larger than the 18 MB limit."
+                else -> "That file is too big for a subtitle."
+              }
+            )
           }
           dst.write(buf, 0, n)
         }
@@ -934,6 +970,7 @@ class MainActivity : FlutterActivity() {
     private const val VOICE_REQUEST = 7301
     private const val FILE_REQUEST = 7302
     private const val MAX_PICKED_BYTES = 20L shl 20
+    private const val MAX_MEDIA_BYTES = 18L shl 20
     private const val MAX_BOOK_BYTES = 400L shl 20
 
     // about 2.2 GB: above what 2 GB boxes report, below 3 GB ones (upstream's line)
