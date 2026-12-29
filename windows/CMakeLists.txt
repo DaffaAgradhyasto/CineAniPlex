@@ -2,6 +2,9 @@
 cmake_minimum_required(VERSION 3.19)
 project(cineaniplex LANGUAGES CXX)
 
+# MSVC 14.52+ deprecates <experimental/coroutine>; silence STL1011 error.
+add_compile_definitions(_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
+
 # ── Player (libmpv, Vulkan loader, simdutf) ── copied from upstream's windows/CMakeLists.txt
 # libmpv comes from our unified build repository
 # (https://github.com/edde746/mpv-build), which publishes per-commit,
