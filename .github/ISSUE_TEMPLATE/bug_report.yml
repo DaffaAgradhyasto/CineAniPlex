@@ -1,0 +1,57 @@
+name: Bug report
+description: Report a bug or crash in CineAniPlex
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Windows 10/11
+        - Android (Phone/Tablet)
+        - Android TV / Fire TV
+        - macOS
+        - Linux (x86-64 / ARM64)
+        - iOS
+        - LG TV (webOS)
+        - Samsung TV (Tizen)
+        - Apple TV (tvOS)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Found in Settings → About
+      placeholder: "1.1.8+21"
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: Playback source
+      options:
+        - Built-in source
+        - Stremio addon
+        - Torrent / P2P
+        - Debrid service
+        - Usenet
+        - Live TV (IPTV)
+        - Personal media server (Plex / Jellyfin / Emby)
+        - Not playback-related
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue and steps to reproduce.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs (optional)
+      description: Paste any relevant log output (remove secrets/tokens first).
+      render: text

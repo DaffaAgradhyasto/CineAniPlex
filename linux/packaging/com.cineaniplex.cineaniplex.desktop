@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=CineAniPlex
+Comment=Films, shows, anime, live TV and music
+Exec=cineaniplex
+Icon=cineaniplex
+Terminal=false
+Categories=AudioVideo;Video;Player;
+Keywords=movies;shows;anime;tv;streaming;video;
+StartupWMClass=com.cineaniplex.cineaniplex

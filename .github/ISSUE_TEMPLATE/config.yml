@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: CineAniPlex Website & Apps
+    url: https://www.cineaniplex.my.id/apps
+    about: Download official CineAniPlex apps for all supported platforms.
+  - name: Security Advisory
+    url: https://github.com/DaffaAgradhyasto/CineAniPlex/security/advisories/new
+    about: Report security vulnerabilities privately.

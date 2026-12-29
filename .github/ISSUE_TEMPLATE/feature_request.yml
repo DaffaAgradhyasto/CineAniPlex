@@ -1,0 +1,24 @@
+name: Feature request
+description: Suggest a new feature or improvement for CineAniPlex
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or motivation
+      description: What problem does this solve or what would you like to do?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe how you would like this feature to work.
+    validations:
+      required: true
+  - type: textarea
+    id: platforms
+    attributes:
+      label: Affected platforms (optional)
+      placeholder: "All platforms, or e.g. Windows / Android TV"

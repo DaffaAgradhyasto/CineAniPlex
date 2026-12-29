@@ -1,0 +1,176 @@
+{
+  "appName": "CineAniPlex",
+  "version": "1.1.8",
+  "buildNumber": 21,
+  "website": "https://www.cineaniplex.my.id/",
+  "appsPage": "https://www.cineaniplex.my.id/apps",
+  "repository": "https://github.com/DaffaAgradhyasto/CineAniPlex",
+  "releasesBaseUrl": "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download",
+  "platforms": [
+    {
+      "id": "windows",
+      "name": "Windows",
+      "subtitle": "10 and 11",
+      "downloads": [
+        {
+          "label": "Installer",
+          "file": "CineAniPlex-Setup.exe",
+          "url": "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-Setup.exe",
+          "primary": true
+        },
+        {
+          "label": "Portable zip",
+          "file": "CineAniPlex-Windows.zip",
+          "url": "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-Windows.zip",
+          "primary": false
+        }
+      ]
+    },
+    {
+      "id": "android",
+      "name": "Android",
+      "subtitle": "Phones and tablets",
+      "downloads": [
+        {
+          "label": "APK (arm64)",
+          "file": "CineAniPlex-Android-arm64.apk",
+          "url": "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-Android-arm64.apk",
+          "primary": true
+        },
+        {
+          "label": "Older 32-bit devices",
+          "file": "CineAniPlex-Android-armv7.apk",
+          "url": "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-Android-armv7.apk",
+          "primary": false
+        },
+        {
+          "label": "x86-64",
+          "file": "CineAniPlex-Android-x86_64.apk",
+          "url": "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-Android-x86_64.apk",
+          "primary": false
+        }
+      ]
+    },
+    {
+      "id": "androidtv",
+      "name": "Android TV",
+      "subtitle": "Android TV & Fire TV APK",
+      "downloads": [
+        {
+          "label": "APK (arm64)",
+          "file": "CineAniPlex-Android-arm64.apk",
+          "url": "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-Android-arm64.apk",
+          "primary": true
+        },
+        {
+          "label": "Older 32-bit TVs",
+          "file": "CineAniPlex-Android-armv7.apk",
+          "url": "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-Android-armv7.apk",
+          "primary": false
+        }
+      ]
+    },
+    {
+      "id": "macos",
+      "name": "macOS",
+      "subtitle": "Intel and Apple silicon",
+      "downloads": [
+        {
+          "label": "Disk image",
+          "file": "CineAniPlex-macos.dmg",
+          "url": "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-macos.dmg",
+          "primary": true
+        }
+      ]
+    },
+    {
+      "id": "linux",
+      "name": "Linux",
+      "subtitle": "AppImage",
+      "downloads": [
+        {
+          "label": "x86-64",
+          "file": "CineAniPlex-x86_64.AppImage",
+          "url": "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-x86_64.AppImage",
+          "primary": true
+        },
+        {
+          "label": "ARM64",
+          "file": "CineAniPlex-aarch64.AppImage",
+          "url": "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-aarch64.AppImage",
+          "primary": false
+        }
+      ]
+    },
+    {
+      "id": "ios",
+      "name": "iOS",
+      "subtitle": "For sideloading (iOS 15.5+)",
+      "downloads": [
+        {
+          "label": "IPA",
+          "file": "CineAniPlex-unsigned.ipa",
+          "url": "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-unsigned.ipa",
+          "primary": true
+        }
+      ]
+    },
+    {
+      "id": "lgtv",
+      "name": "LG TV",
+      "subtitle": "webOS, from a computer",
+      "downloads": [
+        {
+          "label": "webOS 26",
+          "file": "CineAniPlex-LG-webOS26.ipk",
+          "url": "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-LG-webOS26.ipk",
+          "primary": true
+        },
+        {
+          "label": "webOS 4 to 25",
+          "file": "CineAniPlex-LG-webOS4-to-25.ipk",
+          "url": "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-LG-webOS4-to-25.ipk",
+          "primary": false
+        }
+      ]
+    },
+    {
+      "id": "samsungtv",
+      "name": "Samsung TV",
+      "subtitle": "Tizen, from a computer",
+      "downloads": [
+        {
+          "label": "2022 to 2025 TVs",
+          "file": "CineAniPlex-Samsung-Tizen6.5.tpk",
+          "url": "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-Samsung-Tizen6.5.tpk",
+          "primary": true
+        },
+        {
+          "label": "2021 TVs",
+          "file": "CineAniPlex-Samsung-Tizen6.0.tpk",
+          "url": "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-Samsung-Tizen6.0.tpk",
+          "primary": false
+        },
+        {
+          "label": "2026 TVs",
+          "file": "CineAniPlex-Samsung-Tizen10.0.tpk",
+          "url": "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-Samsung-Tizen10.0.tpk",
+          "primary": false
+        }
+      ]
+    },
+    {
+      "id": "appletv",
+      "name": "Apple TV",
+      "subtitle": "tvOS 17+, for sideloading",
+      "downloads": [
+        {
+          "label": "IPA",
+          "file": "CineAniPlex-AppleTV-unsigned.ipa",
+          "url": "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-AppleTV-unsigned.ipa",
+          "primary": true
+        }
+      ]
+    }
+  ]
+}
