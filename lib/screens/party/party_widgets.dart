@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
@@ -9,6 +11,7 @@ import '../../core/layout.dart';
 import '../../core/theme.dart';
 import '../../data/account/account.dart';
 import '../../data/app_settings.dart';
+import '../../data/net.dart';
 import '../../data/party/alerts.dart' show PartyMutes;
 import '../../data/party/friends.dart';
 import '../../data/party/party.dart';
@@ -869,9 +872,81 @@ class _BannerDialog extends StatefulWidget {
 
 class _BannerDialogState extends State<_BannerDialog> {
   final _current = Account.user.value?.bannerUrl ?? '';
+  final _filePathCtrl = TextEditingController();
   String? _valid;
   bool _busy = false;
+  bool _uploading = false;
   String? _error;
+
+  @override
+  void dispose() {
+    _filePathCtrl.dispose();
+    super.dispose();
+  }
+
+  String? _mimeForExt(String path) {
+    final lower = path.toLowerCase();
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    if (lower.endsWith('.gif')) return 'image/gif';
+    if (lower.endsWith('.mp4')) return 'video/mp4';
+    if (lower.endsWith('.webm')) return 'video/webm';
+    return null;
+  }
+
+  Future<void> _uploadLocalFile() async {
+    final rawPath = _filePathCtrl.text.trim().replaceAll('"', '');
+    if (rawPath.isEmpty) {
+      setState(() => _error = 'Enter a local file path (PNG, JPG, WebP, GIF, MP4, or WebM).');
+      return;
+    }
+    final file = File(rawPath);
+    if (!file.existsSync()) {
+      setState(() => _error = 'File not found at that path.');
+      return;
+    }
+    final mime = _mimeForExt(rawPath);
+    if (mime == null) {
+      setState(() => _error = 'Unsupported file. Use PNG, JPG, WebP, GIF, MP4, or WebM.');
+      return;
+    }
+    final bytes = await file.readAsBytes();
+    if (bytes.length > 18 * 1024 * 1024) {
+      setState(() => _error = 'File is larger than 18 MB limit.');
+      return;
+    }
+    final token = Account.pb.authStore.token;
+    if (token.isEmpty) {
+      setState(() => _error = 'Please sign in first to upload media.');
+      return;
+    }
+    setState(() {
+      _uploading = true;
+      _error = null;
+    });
+    try {
+      final fname = rawPath.split(RegExp(r'[\\/]')).last;
+      final res = await netClient.post(
+        Uri.parse('$accountServer/api/media/upload'),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Content-Type': mime,
+          'X-File-Name': fname,
+        },
+        body: bytes,
+      ).timeout(const Duration(seconds: 60));
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      if (res.statusCode != 200 || data['ok'] != true || data['url'] is! String) {
+        throw '${data['error'] ?? 'Upload failed (HTTP ${res.statusCode})'}';
+      }
+      await _save(data['url'] as String);
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
 
   Future<void> _save(String url) async {
     setState(() {
@@ -905,8 +980,51 @@ class _BannerDialogState extends State<_BannerDialog> {
           children: [
             const Text('Profile banner', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
             const SizedBox(height: 4),
-            Text('Shown across the top of your profile. Wide images (5:2) fit best.', style: TextStyle(fontSize: 13, color: CineAniPlexColors.textDim)),
-            const SizedBox(height: 18),
+            Text('Supports images (PNG, JPG, WebP), animated GIFs, and videos (MP4, WebM) up to 18 MB.', style: TextStyle(fontSize: 13, color: CineAniPlexColors.textDim)),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: .04),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: Colors.white.withValues(alpha: .10)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text('Upload from device (Telegram Storage)', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _filePathCtrl,
+                          style: const TextStyle(fontSize: 12.5),
+                          decoration: InputDecoration(
+                            isDense: true,
+                            hintText: '/path/to/banner.gif or .mp4 / .png',
+                            hintStyle: TextStyle(fontSize: 12, color: CineAniPlexColors.textFaint),
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        style: FilledButton.styleFrom(backgroundColor: const Color(0xFF2AABEE), foregroundColor: Colors.white),
+                        onPressed: (_busy || _uploading) ? null : _uploadLocalFile,
+                        child: _uploading
+                            ? const SizedBox.square(dimension: 15, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                            : const Text('Upload', style: TextStyle(fontWeight: FontWeight.w700)),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text('Or paste a direct image, GIF, or video link:', style: TextStyle(fontSize: 12, color: CineAniPlexColors.textDim)),
+            const SizedBox(height: 8),
             ImageLinkEditor(initial: _current, onValid: (v) => setState(() => _valid = v)),
             if (_error != null) ...[
               const SizedBox(height: 10),
