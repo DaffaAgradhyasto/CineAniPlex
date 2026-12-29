@@ -3,17 +3,17 @@
   "source": "packages/cineaniplex_usenet/engine at GitHub snapshot 48e2407 (the engine as committed in this repository)",
   "go": "1.27.0",
   "sha256": {
-    "cineaniplex-usenet-android-amd64.zip": "0e07c3d68a1ae727252fb83e35f6e0eb37394128a7f98284612815a51ac1afdf",
-    "cineaniplex-usenet-android-arm.zip": "b87ef8fc76932fa6244afc3c6996e5971260171aa3ab3009474117c29bfcc861",
-    "cineaniplex-usenet-android-arm64.zip": "ae3582ffcdbfff9bea6e1dfcb1654ddf2d393ca536a0ae32a392b6304ad870f3",
-    "cineaniplex-usenet-darwin-universal.zip": "69a684a20256a7b3d0b9e2aae3c0e4bf45d5fe9312e47c7cbc826b4689f8348d",
-    "cineaniplex-usenet-ios-arm64.xcframework.zip": "f5ef3cf0612e167aab2a5ca080a1733daf96e86bd02c2ae423738b69c81ffa35",
-    "cineaniplex-usenet-linux-amd64.zip": "517f5c90e121cf9f122a354fce005383eae520e7430d2e5bf1a1dbd89605c9a0",
-    "cineaniplex-usenet-linux-arm64.zip": "6aa6b6be5cb03cbca9d7694f8e40061cde32f05131d7f8bd8b64d118f842a648",
-    "cineaniplex-usenet-tizen-arm.zip": "ec180acaa63d7fbea65f7225c4471f269c7957dd74a015e38bf71d56e4adcf1a",
-    "cineaniplex-usenet-tvos-arm64.xcframework.zip": "7ca7f134d9fd4bf7d0108d401e90aab7f2f935ec3e04874fd8d94ac55a1c4908",
-    "cineaniplex-usenet-webos-arm.zip": "7efb3db8b116643f643f6951ffe46a5691aa1395418a615c1741617bfac1e327",
-    "cineaniplex-usenet-windows-amd64.zip": "9821a4739a89db5742a2134933593295d483bc35363ef70f27429a86c2897936"
+    "cineaniplex-usenet-android-amd64.zip": "da9c04146fc978fbf652ac3382a87c0e1adbb9846631fc480aa0e64e7edafa96",
+    "cineaniplex-usenet-android-arm.zip": "ddf1b992589d00f6175e20a34971c1a5812fad2eb08196cc3f2a2b7e47b289b7",
+    "cineaniplex-usenet-android-arm64.zip": "8b1122a21b375e8162970adb6575cf7284d6054073d1b39e01848eef8629617b",
+    "cineaniplex-usenet-darwin-universal.zip": "ae8d15a9b71430a57f434ebc139cc147c7d6f90fa4c980007e694e0e0485cec2",
+    "cineaniplex-usenet-ios-arm64.xcframework.zip": "40fc0c02a53b2489c030342c17e2d4d575f375a7f3b97cfd66dfc3b7abcef558",
+    "cineaniplex-usenet-linux-amd64.zip": "553f64969a687bd0144e945cf7ea2d0cd5cf2fb4de08a8be2922013003ca2783",
+    "cineaniplex-usenet-linux-arm64.zip": "ec418b2bbf6df7f02d24ebf9b9400885cf66b9d2dd9d39bdea26e5e065ba60bf",
+    "cineaniplex-usenet-tizen-arm.zip": "4a67c9b78f3ef2e8cad93338aebfb714fe9dbbfce615295c6a92a6228350a7ea",
+    "cineaniplex-usenet-tvos-arm64.xcframework.zip": "4273709c63996c5a425aad548f49b9f01c28d9d1b67912339f55915695092065",
+    "cineaniplex-usenet-webos-arm.zip": "4240cc20fb40ccb8fb3211edea70e101cc4e45d6c173c3bc997bbced6c040417",
+    "cineaniplex-usenet-windows-amd64.zip": "9e9a8d9fa0e6f68d00b24166b20eac2aa1ef96a441b406a26e888277acd83192"
   },
-  "ios_tvos_rebuilt": "CineAniPlexUsenet-ios/tvos from run 46173794184 (GitHub snapshot 4859844): the Usenet engine AND the torrent engine (TorrServer MatriX.151) in one Go program (packages/cineaniplex_usenet/apple), so the app holds one Go runtime; the yEnc decoder merged into the library as before"
+  "ios_tvos_rebuilt": "CineAniPlexUsenet-ios/tvos and darwin-universal rebuilt by GitHub Actions usenet-engine.yml run 52464499871"
 }
