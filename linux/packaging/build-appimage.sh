@@ -42,7 +42,7 @@ for file in cineaniplex cineaniplex.sh; do
         exit 1
     fi
 done
-for file in com.cineaniplex.cineaniplex.desktop cineaniplex.png; do
+for file in com.xarion.cineaniplex.desktop cineaniplex.png; do
     if [[ ! -f "$SCRIPT_DIR/$file" ]]; then
         echo "Error: $file not found in $SCRIPT_DIR" >&2
         exit 1
@@ -85,7 +85,7 @@ fi
 
 # appimagetool reads the one .desktop file at the AppDir root and expects the
 # icon its Icon= names beside it; .DirIcon is what file managers show.
-cp "$SCRIPT_DIR/com.cineaniplex.cineaniplex.desktop" "$APPDIR/"
+cp "$SCRIPT_DIR/com.xarion.cineaniplex.desktop" "$APPDIR/"
 ICON_DIR="$APPDIR/usr/share/icons/hicolor/256x256/apps"
 mkdir -p "$ICON_DIR"
 cp "$SCRIPT_DIR/cineaniplex.png" "$ICON_DIR/cineaniplex.png"

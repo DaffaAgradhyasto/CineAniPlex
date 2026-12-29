@@ -1,6 +1,6 @@
 {
-    "id": "com.cineaniplex.cineaniplex",
-    "version": "1.0.3",
+    "id": "com.xarion.cineaniplex",
+    "version": "1.1.9",
     "vendor": "CineAniPlex",
     "type": "native",
     "main": "cineaniplex",

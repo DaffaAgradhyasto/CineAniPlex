@@ -1,4 +1,4 @@
-package com.cineaniplex.cineaniplex
+package com.xarion.cineaniplex
 
 import android.app.ActivityManager
 import android.app.AppOpsManager
@@ -40,7 +40,7 @@ import com.cineaniplex.player.exoplayer.VideoDecodeCheck
 import com.cineaniplex.player.mpv.MpvAudioPlayerPlugin
 import com.cineaniplex.player.mpv.MpvPlayerPlugin
 import com.cineaniplex.player.shared.DeviceQuirks
-import com.cineaniplex.cineaniplex.nowplaying.NowPlayingBridge
+import com.xarion.cineaniplex.nowplaying.NowPlayingBridge
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.android.FlutterTextureView
 import io.flutter.embedding.android.RenderMode

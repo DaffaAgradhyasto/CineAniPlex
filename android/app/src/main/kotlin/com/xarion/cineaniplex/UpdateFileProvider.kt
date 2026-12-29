@@ -1,4 +1,4 @@
-package com.cineaniplex.cineaniplex
+package com.xarion.cineaniplex
 
 import androidx.core.content.FileProvider
 

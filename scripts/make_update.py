@@ -96,8 +96,8 @@ def release_server():
 #
 # They are written beside latest.json when the release has files for those TVs, and published
 # with it. Unsigned: each tool checks the file it fetches against the hash given here.
-TVOS_BUNDLE = 'com.cineaniplex.cineaniplexTv'  # tool/tvos/make_project.py
-WEBOS_ID = 'com.cineaniplex.cineaniplex'  # webos/meta/appinfo.json
+TVOS_BUNDLE = 'com.xarion.cineaniplex'  # tool/tvos/make_project.py
+WEBOS_ID = 'com.xarion.cineaniplex'  # webos/meta/appinfo.json
 
 
 def icon_url():

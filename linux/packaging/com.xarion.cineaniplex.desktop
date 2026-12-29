@@ -7,4 +7,4 @@ Icon=cineaniplex
 Terminal=false
 Categories=AudioVideo;Video;Player;
 Keywords=movies;shows;anime;tv;streaming;video;
-StartupWMClass=com.cineaniplex.cineaniplex
+StartupWMClass=com.xarion.cineaniplex

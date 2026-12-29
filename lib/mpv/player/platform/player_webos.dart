@@ -342,7 +342,7 @@ class PlayerWebos extends PlayerBase with VideoRectSupport {
     if (flutter.isNotEmpty) return flutter;
     final system = env['APPID']?.trim() ?? '';
     if (system.isNotEmpty && !system.startsWith('com.palmdts.devmode')) return system;
-    return 'com.cineaniplex.cineaniplex';
+    return 'com.xarion.cineaniplex';
   }
 
   /// The address the TV is given: the link itself, or a relay on this device when the link

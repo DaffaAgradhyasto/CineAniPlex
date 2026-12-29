@@ -26,7 +26,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 TVOS = REPO / 'tvos'
-BUNDLE_ID = 'com.cineaniplex.cineaniplexTv'
+BUNDLE_ID = 'com.xarion.cineaniplex'
 # (17: the WebRTC build the voice call runs on has its Apple TV slices from tvOS 17. Every Apple TV
 # that ran tvOS 15 runs 17.)
 DEPLOYMENT = '17.0'

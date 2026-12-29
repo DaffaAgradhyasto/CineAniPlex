@@ -188,16 +188,16 @@ void main() {
 
   group('what the TV is told when a video opens', () {
     test("the app's id: LG's Flutter's, else webOS's own unless it is Developer Mode's, else the package's", () {
-      expect(PlayerWebos.appIdFrom({'FLUTTER_APP_ID': 'com.cineaniplex.cineaniplex', 'APPID': 'x'}), 'com.cineaniplex.cineaniplex');
-      expect(PlayerWebos.appIdFrom({'APPID': 'com.cineaniplex.cineaniplex'}), 'com.cineaniplex.cineaniplex');
-      expect(PlayerWebos.appIdFrom({'APPID': 'com.palmdts.devmode.sshd'}), 'com.cineaniplex.cineaniplex', reason: 'started over Developer Mode SSH');
-      expect(PlayerWebos.appIdFrom({}), 'com.cineaniplex.cineaniplex', reason: 'the older-webOS embedder sets neither');
+      expect(PlayerWebos.appIdFrom({'FLUTTER_APP_ID': 'com.xarion.cineaniplex', 'APPID': 'x'}), 'com.xarion.cineaniplex');
+      expect(PlayerWebos.appIdFrom({'APPID': 'com.xarion.cineaniplex'}), 'com.xarion.cineaniplex');
+      expect(PlayerWebos.appIdFrom({'APPID': 'com.palmdts.devmode.sshd'}), 'com.xarion.cineaniplex', reason: 'started over Developer Mode SSH');
+      expect(PlayerWebos.appIdFrom({}), 'com.xarion.cineaniplex', reason: 'the older-webOS embedder sets neither');
     });
 
     test('a file: whose window, and nothing about its kind', () {
-      final p = PlayerWebos.loadPayload('http://127.0.0.1:8090/stream/film.mkv', appId: 'com.cineaniplex.cineaniplex', windowId: 'window-1');
+      final p = PlayerWebos.loadPayload('http://127.0.0.1:8090/stream/film.mkv', appId: 'com.xarion.cineaniplex', windowId: 'window-1');
       expect(p, {
-        'option': {'appId': 'com.cineaniplex.cineaniplex', 'windowId': 'window-1'},
+        'option': {'appId': 'com.xarion.cineaniplex', 'windowId': 'window-1'},
       });
     });
 

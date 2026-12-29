@@ -1,4 +1,4 @@
-package com.cineaniplex.cineaniplex.nowplaying
+package com.xarion.cineaniplex.nowplaying
 
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -25,8 +25,8 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
-import com.cineaniplex.cineaniplex.MainActivity
-import com.cineaniplex.cineaniplex.R
+import com.xarion.cineaniplex.MainActivity
+import com.xarion.cineaniplex.R
 
 /**
  * CineAniPlex: music and audiobooks outside the app on a phone or tablet (see NowPlayingBridge).

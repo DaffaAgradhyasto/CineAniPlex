@@ -2,6 +2,16 @@
 
 All notable changes to **CineAniPlex** will be documented in this file.
 
+## [1.1.9+22] - 2026-12-29
+
+### Changed
+- Migrated application package/bundle ID across **all platforms** (Android, iOS, macOS, tvOS, Linux, LG webOS, Samsung Tizen, scripts, tests, and CI) to **`com.xarion.cineaniplex`**.
+- Synced version numbers across `pubspec.yaml`, `webos/meta/appinfo.json`, `tizen/tizen-manifest.xml`, and `web-integration/apps-page/cineaniplex-apps-manifest.json`.
+- Updated GitHub Actions release pipeline to support automatic version bumps and real release artifact attachment.
+
+### Added
+- `scripts/bump_version.py` helper to increment semver and Android build number on every update.
+
 ## [1.1.8+21] - 2026-12-29
 
 ### Changed

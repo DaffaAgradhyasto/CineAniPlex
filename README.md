@@ -57,6 +57,8 @@ This is the source code of CineAniPlex, a free app for Windows, Android, macOS, 
 
 ## Download
 
+**Latest version:** `1.1.9+22` · **Package / Bundle ID:** `com.xarion.cineaniplex`
+
 Official builds are published on [GitHub Releases](https://github.com/DaffaAgradhyasto/CineAniPlex/releases) and listed on [www.cineaniplex.my.id/apps](https://www.cineaniplex.my.id/apps). All links below always point to the latest release.
 
 | Platform | File | Notes |

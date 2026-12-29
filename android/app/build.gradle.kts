@@ -289,7 +289,7 @@ val downloadLibdovi = tasks.register("downloadLibdovi") {
 // ── end player ──
 
 android {
-    namespace = "com.cineaniplex.cineaniplex"
+    namespace = "com.xarion.cineaniplex"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -314,7 +314,7 @@ android {
             }
         }
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.cineaniplex.cineaniplex"
+        applicationId = "com.xarion.cineaniplex"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         // Mpv-android AAR needs API 25 or newer

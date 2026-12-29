@@ -1,4 +1,4 @@
-package com.cineaniplex.cineaniplex.nowplaying
+package com.xarion.cineaniplex.nowplaying
 
 import android.net.Uri
 import android.os.Looper

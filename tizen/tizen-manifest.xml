@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- version and api-version are set for each package by tool/tizen/stage.py (see tizen/README.md) -->
-<manifest package="com.cineaniplex.cineaniplex" version="1.0.0" api-version="6.0" xmlns="http://tizen.org/ns/packages">
+<manifest package="com.xarion.cineaniplex" version="1.1.9" api-version="6.0" xmlns="http://tizen.org/ns/packages">
     <profile name="tv"/>
-    <ui-application appid="com.cineaniplex.cineaniplex" exec="Runner.dll" type="dotnet" multiple="false" taskmanage="true" nodisplay="false">
+    <ui-application appid="com.xarion.cineaniplex" exec="Runner.dll" type="dotnet" multiple="false" taskmanage="true" nodisplay="false">
         <label>CineAniPlex</label>
         <icon>ic_launcher.png</icon>
         <metadata key="http://tizen.org/metadata/prefer_dotnet_aot" value="true"/>

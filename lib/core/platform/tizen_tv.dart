@@ -24,7 +24,7 @@ abstract final class TizenTv {
   static bool get isTv => debugIs ?? _build;
 
   /// The package's id (tizen/tizen-manifest.xml).
-  static const packageId = 'com.cineaniplex.cineaniplex';
+  static const packageId = 'com.xarion.cineaniplex';
 
   /// Which of the Samsung packages this is: the Tizen version it was built for (6.0, 6.5 or
   /// 10.0; tool/tizen/build.sh says it with --dart-define=CINEANIPLEX_TIZEN_API). Updates name the
