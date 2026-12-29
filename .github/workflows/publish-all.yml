@@ -1,0 +1,152 @@
+name: Publish All Platform Builds to GitHub & Telegram
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Build workflow run ID (comma-separated allowed)'
+        required: true
+      version:
+        description: 'Version number (without v prefix)'
+        required: true
+        default: '1.1.9'
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish-all:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Download artifacts, rename cleanly, upload to GitHub Releases & Telegram
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          set -euo pipefail
+          TAG="v${{ inputs.version }}"
+          mkdir -p "$PWD/raw" "$PWD/dist"
+
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --title "CineAniPlex $TAG" --notes "Official multi-platform release $TAG"
+
+          IFS=',' read -ra RUNS <<< "${{ inputs.run_id }}"
+          for rid in "${RUNS[@]}"; do
+            rid="$(echo "$rid" | xargs)"
+            [ -n "$rid" ] || continue
+            echo "=== Downloading artifacts from run $rid ==="
+            gh run download "$rid" -D "$PWD/raw/$rid" || echo "Warning: some artifacts skipped for $rid"
+          done
+
+          find "$PWD/raw" -maxdepth 4 -type f -ls
+
+          copy_asset() {
+            local src="$1" dst="$2"
+            if [ -f "$src" ]; then
+              cp -f "$src" "$PWD/dist/$dst"
+              echo "STAGED: $dst ($(stat -c%s "$PWD/dist/$dst") bytes)"
+            fi
+          }
+
+          # Android APKs
+          for f in $(find "$PWD/raw" -name 'app-arm64-v8a-release.apk' -o -name 'CineAniPlex-Android-arm64.apk'); do
+            copy_asset "$f" "CineAniPlex-Android-arm64.apk"; break
+          done
+          for f in $(find "$PWD/raw" -name 'app-armeabi-v7a-release.apk' -o -name 'CineAniPlex-Android-armv7.apk'); do
+            copy_asset "$f" "CineAniPlex-Android-armv7.apk"; break
+          done
+          for f in $(find "$PWD/raw" -name 'app-x86_64-release.apk' -o -name 'CineAniPlex-Android-x86_64.apk'); do
+            copy_asset "$f" "CineAniPlex-Android-x86_64.apk"; break
+          done
+
+          # Linux AppImages
+          for f in $(find "$PWD/raw" -name 'CineAniPlex-x86_64.AppImage'); do
+            copy_asset "$f" "CineAniPlex-x86_64.AppImage"; break
+          done
+          for f in $(find "$PWD/raw" -name 'CineAniPlex-aarch64.AppImage'); do
+            copy_asset "$f" "CineAniPlex-aarch64.AppImage"; break
+          done
+
+          # macOS
+          for f in $(find "$PWD/raw" -name 'CineAniPlex-macos.dmg'); do
+            copy_asset "$f" "CineAniPlex-macos.dmg"; break
+          done
+
+          # iOS
+          for f in $(find "$PWD/raw" -name 'CineAniPlex-unsigned.ipa'); do
+            copy_asset "$f" "CineAniPlex-unsigned.ipa"; break
+          done
+
+          # Apple TV (tvOS)
+          for f in $(find "$PWD/raw" -name 'CineAniPlex-tvOS-unsigned.ipa'); do
+            copy_asset "$f" "CineAniPlex-tvOS-unsigned.ipa"; break
+          done
+
+          # LG webOS
+          for f in $(find "$PWD/raw" -name '*_older-webos.ipk'); do
+            copy_asset "$f" "CineAniPlex-webos.ipk"; break
+          done
+          for f in $(find "$PWD/raw" -name '*.ipk' ! -name '*_older-webos.ipk'); do
+            copy_asset "$f" "CineAniPlex-webos26.ipk"; break
+          done
+
+          # Samsung Tizen
+          for f in $(find "$PWD/raw" -name '*-tizen6.5.tpk'); do
+            copy_asset "$f" "CineAniPlex-tizen-6.5.tpk"; break
+          done
+          for f in $(find "$PWD/raw" -name '*-tizen6.0.tpk'); do
+            copy_asset "$f" "CineAniPlex-tizen-6.0.tpk"; break
+          done
+          for f in $(find "$PWD/raw" -name '*-tizen10.0.tpk'); do
+            copy_asset "$f" "CineAniPlex-tizen-10.0.tpk"; break
+          done
+
+          shopt -s nullglob
+          files=("$PWD/dist"/*)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::error::No release files were staged!"
+            exit 1
+          fi
+
+          echo "=== Uploading ${#files[@]} files to GitHub Release $TAG ==="
+          gh release upload "$TAG" "${files[@]}" --clobber
+
+          echo "=== Uploading ${#files[@]} files to Telegram Bot API & registering in cineaniplex.my.id ==="
+          for f in "${files[@]}"; do
+            name="$(basename "$f")"
+            platform="other"
+            label="$name"
+            case "$name" in
+              CineAniPlex-Android-arm64.apk) platform="android"; label="APK" ;;
+              CineAniPlex-Android-armv7.apk) platform="android"; label="Older 32-bit devices" ;;
+              CineAniPlex-Android-x86_64.apk) platform="android"; label="x86-64 / Emulators" ;;
+              CineAniPlex-x86_64.AppImage) platform="linux"; label="x86-64" ;;
+              CineAniPlex-aarch64.AppImage) platform="linux"; label="ARM64" ;;
+              CineAniPlex-macos.dmg) platform="macos"; label="Disk image" ;;
+              CineAniPlex-unsigned.ipa) platform="ios"; label="IPA" ;;
+              CineAniPlex-tvOS-unsigned.ipa) platform="apple-tv"; label="IPA" ;;
+              CineAniPlex-webos26.ipk) platform="lg-tv"; label="webOS 26" ;;
+              CineAniPlex-webos.ipk) platform="lg-tv"; label="webOS 4 to 25" ;;
+              CineAniPlex-tizen-6.5.tpk) platform="samsung-tv"; label="2022 to 2025 TVs" ;;
+              CineAniPlex-tizen-6.0.tpk) platform="samsung-tv"; label="2021 TVs" ;;
+              CineAniPlex-tizen-10.0.tpk) platform="samsung-tv"; label="2026 TVs" ;;
+              CineAniPlex-Setup.exe) platform="windows"; label="Installer" ;;
+              CineAniPlex-Windows.zip) platform="windows"; label="Portable zip" ;;
+            esac
+            echo ">>> Uploading $name ($platform)..."
+            python scripts/upload_telegram_release.py \
+              --file "$f" \
+              --slug "$name" \
+              --platform "$platform" \
+              --label "$label" \
+              --version "${{ inputs.version }}" \
+              --github-url "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/$name"
+          done
