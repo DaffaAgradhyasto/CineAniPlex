@@ -136,11 +136,12 @@ jobs:
           SERVER_CONFIG: ${{ secrets.SERVER_CONFIG }}
         run: |
           if [ -z "$SERVER_CONFIG" ]; then
-            echo "::error::No SERVER_CONFIG secret: this build would have no accounts and no updater."
-            exit 1
+            echo "::warning::No SERVER_CONFIG secret: building with server_config.example.dart (no accounts/updater server configured)."
+            cp lib/data/server_config.example.dart lib/data/server_config.dart
+          else
+            printf '%s' "$SERVER_CONFIG" | base64 -d > lib/data/server_config.dart
+            grep -q updateListAddresses lib/data/server_config.dart
           fi
-          printf '%s' "$SERVER_CONFIG" | base64 -d > lib/data/server_config.dart
-          grep -q updateListAddresses lib/data/server_config.dart
       - name: Write the tracker keys
         shell: bash
         env:
@@ -337,11 +338,12 @@ jobs:
           SERVER_CONFIG: ${{ secrets.SERVER_CONFIG }}
         run: |
           if [ -z "$SERVER_CONFIG" ]; then
-            echo "::error::No SERVER_CONFIG secret: this build would have no accounts and no updater."
-            exit 1
+            echo "::warning::No SERVER_CONFIG secret: building with server_config.example.dart (no accounts/updater server configured)."
+            cp lib/data/server_config.example.dart lib/data/server_config.dart
+          else
+            printf '%s' "$SERVER_CONFIG" | base64 -d > lib/data/server_config.dart
+            grep -q updateListAddresses lib/data/server_config.dart
           fi
-          printf '%s' "$SERVER_CONFIG" | base64 -d > lib/data/server_config.dart
-          grep -q updateListAddresses lib/data/server_config.dart
       - name: Write the tracker keys
         shell: bash
         env:
@@ -464,11 +466,12 @@ jobs:
           SERVER_CONFIG: ${{ secrets.SERVER_CONFIG }}
         run: |
           if [ -z "$SERVER_CONFIG" ]; then
-            echo "::error::No SERVER_CONFIG secret: this build would have no accounts and no updater."
-            exit 1
+            echo "::warning::No SERVER_CONFIG secret: building with server_config.example.dart (no accounts/updater server configured)."
+            cp lib/data/server_config.example.dart lib/data/server_config.dart
+          else
+            printf '%s' "$SERVER_CONFIG" | base64 -d > lib/data/server_config.dart
+            grep -q updateListAddresses lib/data/server_config.dart
           fi
-          printf '%s' "$SERVER_CONFIG" | base64 -d > lib/data/server_config.dart
-          grep -q updateListAddresses lib/data/server_config.dart
       - name: Write the tracker keys
         shell: bash
         env:
@@ -529,11 +532,12 @@ jobs:
           SERVER_CONFIG: ${{ secrets.SERVER_CONFIG }}
         run: |
           if [ -z "$SERVER_CONFIG" ]; then
-            echo "::error::No SERVER_CONFIG secret: this build would have no accounts and no updater."
-            exit 1
+            echo "::warning::No SERVER_CONFIG secret: building with server_config.example.dart (no accounts/updater server configured)."
+            cp lib/data/server_config.example.dart lib/data/server_config.dart
+          else
+            printf '%s' "$SERVER_CONFIG" | base64 -d > lib/data/server_config.dart
+            grep -q updateListAddresses lib/data/server_config.dart
           fi
-          printf '%s' "$SERVER_CONFIG" | base64 -d > lib/data/server_config.dart
-          grep -q updateListAddresses lib/data/server_config.dart
       - name: Write the tracker keys
         shell: bash
         env:
@@ -606,11 +610,12 @@ jobs:
           SERVER_CONFIG: ${{ secrets.SERVER_CONFIG }}
         run: |
           if [ -z "$SERVER_CONFIG" ]; then
-            echo "::error::No SERVER_CONFIG secret: this build would have no accounts and no updater."
-            exit 1
+            echo "::warning::No SERVER_CONFIG secret: building with server_config.example.dart (no accounts/updater server configured)."
+            cp lib/data/server_config.example.dart lib/data/server_config.dart
+          else
+            printf '%s' "$SERVER_CONFIG" | base64 -d > lib/data/server_config.dart
+            grep -q updateListAddresses lib/data/server_config.dart
           fi
-          printf '%s' "$SERVER_CONFIG" | base64 -d > lib/data/server_config.dart
-          grep -q updateListAddresses lib/data/server_config.dart
       - name: Write the tracker keys
         shell: bash
         env:
@@ -659,11 +664,12 @@ jobs:
           SERVER_CONFIG: ${{ secrets.SERVER_CONFIG }}
         run: |
           if [ -z "$SERVER_CONFIG" ]; then
-            echo "::error::No SERVER_CONFIG secret: this build would have no accounts and no updater."
-            exit 1
+            echo "::warning::No SERVER_CONFIG secret: building with server_config.example.dart (no accounts/updater server configured)."
+            cp lib/data/server_config.example.dart lib/data/server_config.dart
+          else
+            printf '%s' "$SERVER_CONFIG" | base64 -d > lib/data/server_config.dart
+            grep -q updateListAddresses lib/data/server_config.dart
           fi
-          printf '%s' "$SERVER_CONFIG" | base64 -d > lib/data/server_config.dart
-          grep -q updateListAddresses lib/data/server_config.dart
       - name: Write the tracker keys
         shell: bash
         env:
@@ -763,11 +769,12 @@ jobs:
           SERVER_CONFIG: ${{ secrets.SERVER_CONFIG }}
         run: |
           if [ -z "$SERVER_CONFIG" ]; then
-            echo "::error::No SERVER_CONFIG secret: this build would have no accounts."
-            exit 1
+            echo "::warning::No SERVER_CONFIG secret: building with server_config.example.dart (no accounts server configured)."
+            cp lib/data/server_config.example.dart lib/data/server_config.dart
+          else
+            printf '%s' "$SERVER_CONFIG" | base64 -d > lib/data/server_config.dart
+            grep -q updateListAddresses lib/data/server_config.dart
           fi
-          printf '%s' "$SERVER_CONFIG" | base64 -d > lib/data/server_config.dart
-          grep -q updateListAddresses lib/data/server_config.dart
       - name: Write the tracker keys
         shell: bash
         env:
@@ -913,11 +920,12 @@ jobs:
           SERVER_CONFIG: ${{ secrets.SERVER_CONFIG }}
         run: |
           if [ -z "$SERVER_CONFIG" ]; then
-            echo "::error::No SERVER_CONFIG secret: this build would have no accounts."
-            exit 1
+            echo "::warning::No SERVER_CONFIG secret: building with server_config.example.dart (no accounts server configured)."
+            cp lib/data/server_config.example.dart lib/data/server_config.dart
+          else
+            printf '%s' "$SERVER_CONFIG" | base64 -d > lib/data/server_config.dart
+            grep -q updateListAddresses lib/data/server_config.dart
           fi
-          printf '%s' "$SERVER_CONFIG" | base64 -d > lib/data/server_config.dart
-          grep -q updateListAddresses lib/data/server_config.dart
       - name: Write the tracker keys
         shell: bash
         env:
@@ -1149,11 +1157,12 @@ jobs:
           SERVER_CONFIG: ${{ secrets.SERVER_CONFIG }}
         run: |
           if [ -z "$SERVER_CONFIG" ]; then
-            echo "::error::No SERVER_CONFIG secret: this build would have no accounts."
-            exit 1
+            echo "::warning::No SERVER_CONFIG secret: building with server_config.example.dart (no accounts server configured)."
+            cp lib/data/server_config.example.dart lib/data/server_config.dart
+          else
+            printf '%s' "$SERVER_CONFIG" | base64 -d > lib/data/server_config.dart
+            grep -q updateListAddresses lib/data/server_config.dart
           fi
-          printf '%s' "$SERVER_CONFIG" | base64 -d > lib/data/server_config.dart
-          grep -q updateListAddresses lib/data/server_config.dart
       - name: Write the tracker keys
         shell: bash
         env:
