@@ -1,0 +1,85 @@
+name: Publish Windows Release to GitHub & Telegram
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Build workflow run ID containing cineaniplex-windows-x64'
+        required: true
+        default: '52475073881'
+      version:
+        description: 'Version number (without v prefix)'
+        required: true
+        default: '1.1.9'
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Download cineaniplex-windows-x64 artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Path "$PWD\win-release" -Force | Out-Null
+          New-Item -ItemType Directory -Path "$PWD\dist" -Force | Out-Null
+          gh run download "${{ inputs.run_id }}" -n cineaniplex-windows-x64 -D "$PWD\win-release"
+          Get-ChildItem "$PWD\win-release"
+
+      - name: Create Portable zip (CineAniPlex-Windows.zip)
+        run: |
+          Compress-Archive -Path "$PWD\win-release\*" -DestinationPath "$PWD\dist\CineAniPlex-Windows.zip" -Force
+          Get-Item "$PWD\dist\CineAniPlex-Windows.zip"
+
+      - name: Install Inno Setup & build Installer (CineAniPlex-Setup.exe)
+        run: |
+          choco install innosetup -y --no-progress
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          & $iscc "/DAppVersion=${{ inputs.version }}" "/DSource=$PWD\win-release" "/O$PWD\dist" "windows\installer\cineaniplex.iss"
+          Get-ChildItem "$PWD\dist"
+          $exe = Get-ChildItem "$PWD\dist\*.exe" | Select-Object -First 1
+          if ($exe -and $exe.Name -ne "CineAniPlex-Setup.exe") {
+            Rename-Item -Path $exe.FullName -NewName "CineAniPlex-Setup.exe" -Force
+          }
+          Get-ChildItem "$PWD\dist"
+
+      - name: Upload to GitHub Releases v${{ inputs.version }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "v${{ inputs.version }}"
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --title "CineAniPlex $tag" --notes "Official Windows release $tag"
+          }
+          gh release upload $tag "$PWD\dist\CineAniPlex-Setup.exe" "$PWD\dist\CineAniPlex-Windows.zip" --clobber
+
+      - name: Upload both Windows files to Telegram Bot API & register in cineaniplex.my.id
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python scripts/upload_telegram_release.py `
+            --file "$PWD\dist\CineAniPlex-Setup.exe" `
+            --slug "CineAniPlex-Setup.exe" `
+            --platform "windows" `
+            --label "Installer" `
+            --version "${{ inputs.version }}" `
+            --github-url "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-Setup.exe"
+
+          python scripts/upload_telegram_release.py `
+            --file "$PWD\dist\CineAniPlex-Windows.zip" `
+            --slug "CineAniPlex-Windows.zip" `
+            --platform "windows" `
+            --label "Portable zip" `
+            --version "${{ inputs.version }}" `
+            --github-url "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-Windows.zip"
