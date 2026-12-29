@@ -71,6 +71,7 @@ def register_release(api_secret: str, payload: dict) -> dict:
         data=json.dumps(payload).encode("utf-8"),
         headers={
             "Content-Type": "application/json",
+            "User-Agent": "CineAniPlex-Uploader/1.0",
             "x-release-secret": api_secret,
         },
         method="POST",
