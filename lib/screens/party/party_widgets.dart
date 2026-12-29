@@ -992,7 +992,7 @@ class _BannerDialogState extends State<_BannerDialog> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text('Upload from device (Telegram Storage)', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                  const Text('Upload from device', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 8),
                   Row(
                     children: [

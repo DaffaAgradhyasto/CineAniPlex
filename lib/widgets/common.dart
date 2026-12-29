@@ -186,13 +186,13 @@ class _PressableState extends State<Pressable> {
 }
 
 /// Every placeholder button lands here until the real screen exists.
-/// CineAniPlex's Discord, opened in the browser (About in Settings, and the foot of Home).
-const discordInvite = 'https://www.cineaniplex.my.id/apps';
+/// CineAniPlex's Telegram channel, opened in the browser (About in Settings, and the foot of Home).
+const discordInvite = 'https://t.me/+A-frD90yXPQ4OTg1';
 
 Future<void> openDiscord(BuildContext context) async {
   final ok = await launchUrl(Uri.parse(discordInvite), mode: LaunchMode.externalApplication).catchError((Object _) => false);
   if (!ok && context.mounted) {
-    showToast(context, const Text("Couldn't open the page. Visit www.cineaniplex.my.id/apps", style: TextStyle(fontSize: 13)), icon: Icons.error_outline);
+    showToast(context, const Text("Couldn't open Telegram. Join at https://t.me/+A-frD90yXPQ4OTg1", style: TextStyle(fontSize: 13)), icon: Icons.error_outline);
   }
 }
 
@@ -581,8 +581,13 @@ class CineAniPlexMark extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) =>
-      SvgPicture.asset('assets/brand/cineaniplex_mark.svg', width: size, height: size);
+  Widget build(BuildContext context) => Image.asset(
+        'assets/brand/cineaniplex_mark.png',
+        width: size,
+        height: size,
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.high,
+      );
 }
 
 class CineAniPlexWordmark extends StatelessWidget {
@@ -591,9 +596,10 @@ class CineAniPlexWordmark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Text.rich(
-        TextSpan(children: [
-          TextSpan(text: 'CineAniPlex'),
-          TextSpan(text: 'TV', style: TextStyle(color: CineAniPlexColors.accent)),
+        const TextSpan(children: [
+          TextSpan(text: 'Cine'),
+          TextSpan(text: 'Ani', style: TextStyle(color: Color(0xFFFF2E43))),
+          TextSpan(text: 'Plex'),
         ]),
         maxLines: 1,
         softWrap: false,

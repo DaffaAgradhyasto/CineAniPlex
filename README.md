@@ -8,22 +8,20 @@
 </p>
 
 <p align="center">
-  <a href="https://www.cineaniplex.my.id/">Website</a> ·
-  <a href="https://www.cineaniplex.my.id/apps">Get the Apps</a> ·
-  <a href="https://github.com/DaffaAgradhyasto/CineAniPlex/releases">Releases</a> ·
-  <a href="https://github.com/DaffaAgradhyasto/CineAniPlex/issues">Issues</a>
+  <a href="https://www.cineaniplex.my.id/apps">Website</a> ·
+  <a href="https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest">Downloads</a> ·
+  <a href="https://t.me/+A-frD90yXPQ4OTg1">Discord</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/DaffaAgradhyasto/CineAniPlex/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/DaffaAgradhyasto/CineAniPlex?label=version&color=ffa53a&include_prereleases"></a>
-  <a href="https://github.com/DaffaAgradhyasto/CineAniPlex/actions/workflows/build.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/DaffaAgradhyasto/CineAniPlex/build.yml?label=build&color=ffa53a"></a>
-  <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-ffa53a"></a>
-  <a href="https://www.cineaniplex.my.id/apps"><img alt="Website" src="https://img.shields.io/badge/website-cineaniplex.my.id-ffa53a"></a>
+  <a href="https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest"><img alt="Latest version" src="https://img.shields.io/github/v/release/DaffaAgradhyasto/CineAniPlex?label=version&color=ffa53a"></a>
+  <a href="LICENSE"><img alt="Licence: GPL-3.0" src="https://img.shields.io/badge/licence-GPL--3.0-ffa53a"></a>
+  <a href="https://t.me/+A-frD90yXPQ4OTg1"><img alt="Discord" src="https://img.shields.io/badge/Discord-join-ffa53a"></a>
 </p>
 
 <p align="center"><img src="branding/screenshots/home.webp" alt="CineAniPlex's home screen" width="100%"></p>
 
-This is the source code of CineAniPlex, a free app for Windows, Android, macOS, Linux and iOS. If you only want to use it, you don't need anything from this page: get the app from [cineaniplex.my.id/apps](https://www.cineaniplex.my.id/apps) or [GitHub Releases](https://github.com/DaffaAgradhyasto/CineAniPlex/releases). The rest of this file is for people who want to know what is inside, build it themselves, or change it.
+This is the source code of CineAniPlex, a free app for Windows, Android, macOS, Linux and iOS. If you only want to use it, you don't need anything from this page: get the app from [cineaniplex.my.id](https://www.cineaniplex.my.id/apps) or the [downloads page](https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest). The rest of this file is for people who want to know what is inside, build it themselves, or change it.
 
 ## Contents
 
@@ -57,31 +55,21 @@ This is the source code of CineAniPlex, a free app for Windows, Android, macOS, 
 
 ## Download
 
-**Latest version:** `1.1.9+22` · **Package / Bundle ID:** `com.xarion.cineaniplex`
-
-Official builds are published on [GitHub Releases](https://github.com/DaffaAgradhyasto/CineAniPlex/releases) and listed on [www.cineaniplex.my.id/apps](https://www.cineaniplex.my.id/apps). All links below always point to the latest release.
+The builds live in their own project so that this one can stay source only. These links always point at the newest version.
 
 | Platform | File | Notes |
 | --- | --- | --- |
 | **Windows** 10 and 11 | [Installer](https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-Setup.exe) | Recommended. Installs for your user, no administrator prompt. |
 | | [Portable zip](https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-Windows.zip) | Unzip anywhere and run `cineaniplex.exe`. |
-| **Android** phones and tablets | [APK (arm64)](https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-Android-arm64.apk) | For almost every modern Android device. |
-| | [APK (armv7)](https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-Android-armv7.apk) | Older 32-bit devices only. |
-| | [APK (x86-64)](https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-Android-x86_64.apk) | Emulators and x86 tablets. |
-| **Android TV** / Fire TV | [APK (arm64)](https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-Android-arm64.apk) | Recommended for most TVs. |
-| | [APK (armv7)](https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-Android-armv7.apk) | Older 32-bit TVs. |
-| **macOS** 14 or later | [Disk image](https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-macos.dmg) | Universal binary for Intel and Apple silicon. |
-| **Linux** | [AppImage (x86-64)](https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-x86_64.AppImage) | Most PCs. |
-| | [AppImage (ARM64)](https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-aarch64.AppImage) | ARM boards and laptops. |
-| **iOS** 15.5 or later | [IPA](https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-unsigned.ipa) | Unsigned, for sideloading (AltStore / SideStore / Sideloadly). |
-| **LG TV** (webOS 4–26) | [webOS 26 (.ipk)](https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-LG-webOS26.ipk) | Install via webOS Dev Manager / CLI. |
-| | [webOS 4–25 (.ipk)](https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-LG-webOS4-to-25.ipk) | Older LG webOS TVs. |
-| **Samsung TV** (Tizen 6–10) | [Tizen 6.5 (.tpk)](https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-Samsung-Tizen6.5.tpk) | 2022–2025 Samsung TVs. |
-| | [Tizen 6.0 (.tpk)](https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-Samsung-Tizen6.0.tpk) | 2021 Samsung TVs. |
-| | [Tizen 10.0 (.tpk)](https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-Samsung-Tizen10.0.tpk) | 2026 Samsung TVs. |
-| **Apple TV** (tvOS 17+) | [IPA](https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-AppleTV-unsigned.ipa) | Unsigned, for sideloading. |
+| **Android** phones and tablets | [APK](https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-Android-arm64.apk) | The one for almost every device. |
+| | [APK, older 32-bit devices](https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-Android-armv7.apk) | Only if the first one won't install. |
+| | [APK, x86-64](https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-Android-x86_64.apk) | Emulators and a few tablets. |
+| **macOS** 14 or later | [Disk image](https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-macos.dmg) | One file for Intel and Apple silicon. |
+| **Linux** | [AppImage, x86-64](https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-x86_64.AppImage) | Most PCs. |
+| | [AppImage, ARM64](https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-aarch64.AppImage) | ARM boards and laptops. |
+| **iOS** 15.5 or later | [IPA](https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-unsigned.ipa) | Unsigned, for sideloading. |
 
-Every version, with SHA-256 checksums, is on the [GitHub Releases page](https://github.com/DaffaAgradhyasto/CineAniPlex/releases).
+Every version, with checksums, is on the [releases page](https://github.com/DaffaAgradhyasto/CineAniPlex/releases).
 
 The first time you open it:
 
@@ -254,7 +242,7 @@ What the account server does hold, if you make an account: your email (for signi
 ### Get the code
 
 ```bash
-git clone --recurse-submodules https://github.com/DaffaAgradhyasto/CineAniPlex.git
+git clone https://gitlab.com/ayman707-ux/cineaniplex.git
 ```
 
 ```bash
@@ -372,7 +360,7 @@ Three things run on a server, and the app talks to them:
 - **Voice:** [LiveKit](https://livekit.io/). The app asks the account server for a short-lived token and then connects to LiveKit directly.
 - **The live relay:** a small program that holds one live TV connection and shares it with a room.
 
-The self-hosted server components are configured separately (not yet bundled in this client repository): the PocketBase hooks and migrations, the admin page, the voice setup and the relay's source.
+The code for all three has its own repository, [cineaniplexserver](https://gitlab.com/ayman707-ux/cineaniplexserver): the PocketBase hooks and migrations, the admin page, the voice setup and the relay's source.
 
 What is not published anywhere is the official server itself: not its address, not its keys, not its data. A build made from this source starts without a server. To give it one, set up your own from that repository and put its address in `lib/data/server_config.dart`, the file you made from the example next to it. Git ignores that file, so your address stays on your machine too.
 
@@ -382,7 +370,7 @@ Everything that isn't Party works without an account and without that server: br
 
 You're welcome to. Three things to change first, so your build stands on its own:
 
-1. **The account server.** You need your own. The official one is not in the source and is not there for other builds to use: it is one small machine, paid for out of my pocket. Configure your own backend endpoint in `lib/data/server_config.dart`. Set `accountServer` in `lib/data/server_config.dart`, or leave it empty and ship without accounts and Party.
+1. **The account server.** You need your own. The official one is not in the source and is not there for other builds to use: it is one small machine, paid for out of my pocket. Everything needed to run one is in the [cineaniplexserver](https://gitlab.com/ayman707-ux/cineaniplexserver) repository. Set `accountServer` in `lib/data/server_config.dart`, or leave it empty and ship without accounts and Party.
 2. **The update check.** Set `updateListAddresses` in the same file to where your own list is published, and replace the public key in `lib/data/updates/update_signature.dart` with the public half of your own ECDSA P-256 key. `scripts/make_update.py` writes and signs the list. Left empty, the app never looks for an update.
 3. **The name and the icon.** The code is GPL. The name CineAniPlex and the helmet are how people recognise the official builds, so give your fork its own.
 
@@ -462,9 +450,9 @@ The private half of the release key is not in this repository and never will be.
 
 ## Help, bugs and ideas
 
-Report bugs or request features in [GitHub Issues](https://github.com/DaffaAgradhyasto/CineAniPlex/issues). Please read [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) before opening a pull request. For a bug, say which platform, which version (Settings, About) and what you were playing from: a built-in source, an addon, a torrent, a debrid link, live TV or your own server. Most problems turn out to depend on that.
+The [Discord server](https://t.me/+A-frD90yXPQ4OTg1) is the fastest way to reach me and the other people using the app. Bugs and requests can also go in this project's issues. For a bug, say which platform, which version (Settings, About) and what you were playing from: a built-in source, an addon, a torrent, a debrid link, live TV or your own server. Most problems turn out to depend on that.
 
-Pull requests are welcome. Small, focused changes get reviewed fastest. See [CHANGELOG.md](CHANGELOG.md) for release history.
+Merge requests are welcome. Small and focused ones get looked at soonest.
 
 ## Credits
 

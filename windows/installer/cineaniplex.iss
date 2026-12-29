@@ -43,10 +43,11 @@ OutputBaseFilename=CineAniPlex-Trial-Setup
 Compression=lzma2/fast
 #else
 ; Never change this: it is how Windows knows a newer installer is the same app.
-AppId={{7C1E5B0A-3D4F-4E86-9B2A-51F0C8D2A6E3}
+AppId={{C1AE4912-8F03-4B7A-A62D-9E55C1EA0001}
 AppName=CineAniPlex
 AppVerName=CineAniPlex {#AppVersion}
 DefaultDirName={autopf}\CineAniPlex
+UsePreviousAppDir=no
 DefaultGroupName=CineAniPlex
 SetupIconFile=..\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\cineaniplex.exe
@@ -56,7 +57,7 @@ Compression=lzma2/max
 #endif
 AppVersion={#AppVersion}
 AppPublisher=CineAniPlex
-AppSupportURL=https://www.cineaniplex.my.id/apps
+AppSupportURL=https://discord.gg/4y9bnav8hx
 VersionInfoVersion={#AppVersion}
 VersionInfoDescription=CineAniPlex Setup
 DisableProgramGroupPage=yes
