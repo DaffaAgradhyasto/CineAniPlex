@@ -102,6 +102,18 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Ensure third_party/whisper.cpp and third_party/llama.cpp
+        run: |
+          mkdir -p third_party
+          if [ ! -f third_party/whisper.cpp/src/whisper.cpp ]; then
+            rm -rf third_party/whisper.cpp
+            git clone --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp.git third_party/whisper.cpp
+          fi
+          if [ ! -f third_party/llama.cpp/CMakeLists.txt ]; then
+            rm -rf third_party/llama.cpp
+            git clone --depth 1 https://github.com/ggml-org/llama.cpp.git third_party/llama.cpp
+          fi
+
       # The -dev packages build the app; the runtime libraries they pull in are
       # what bundle-libs.sh copies next to libmpv (it links libass, pipewire, ...).
       - name: Install Linux dependencies
@@ -326,7 +338,11 @@ jobs:
       # library before CocoaPods first looks at the pods (packages/cineaniplex_whisper)
       - name: Build whisper.cpp
         run: |
-          git submodule update --init --depth 1 third_party/whisper.cpp
+          mkdir -p third_party
+          if [ ! -f third_party/whisper.cpp/src/whisper.cpp ]; then
+            rm -rf third_party/whisper.cpp
+            git clone --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp.git third_party/whisper.cpp
+          fi
           bash packages/cineaniplex_whisper/tool/build_apple.sh macos packages/cineaniplex_whisper/darwin/CineAniPlexWhisper.xcframework
       # The real server settings (the account server, the update addresses) are not in the
       # repository: they come from the SERVER_CONFIG secret (lib/data/server_config.dart in
@@ -454,7 +470,11 @@ jobs:
       # the cineaniplex_whisper pod's library before CocoaPods first looks at the pods (packages/cineaniplex_whisper)
       - name: Build whisper.cpp
         run: |
-          git submodule update --init --depth 1 third_party/whisper.cpp
+          mkdir -p third_party
+          if [ ! -f third_party/whisper.cpp/src/whisper.cpp ]; then
+            rm -rf third_party/whisper.cpp
+            git clone --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp.git third_party/whisper.cpp
+          fi
           bash packages/cineaniplex_whisper/tool/build_apple.sh ios packages/cineaniplex_whisper/darwin/CineAniPlexWhisper.xcframework
       # The real server settings (the account server, the update addresses) are not in the
       # repository: they come from the SERVER_CONFIG secret (lib/data/server_config.dart in
@@ -513,6 +533,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+      - name: Ensure third_party/whisper.cpp and third_party/llama.cpp
+        run: |
+          mkdir -p third_party
+          if [ ! -f third_party/whisper.cpp/src/whisper.cpp ]; then
+            rm -rf third_party/whisper.cpp
+            git clone --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp.git third_party/whisper.cpp
+          fi
+          if [ ! -f third_party/llama.cpp/CMakeLists.txt ]; then
+            rm -rf third_party/llama.cpp
+            git clone --depth 1 https://github.com/ggml-org/llama.cpp.git third_party/llama.cpp
+          fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -803,7 +834,11 @@ jobs:
       # the library the project links into the app's program (packages/cineaniplex_whisper)
       - name: Build whisper.cpp
         run: |
-          git submodule update --init --depth 1 third_party/whisper.cpp
+          mkdir -p third_party
+          if [ ! -f third_party/whisper.cpp/src/whisper.cpp ]; then
+            rm -rf third_party/whisper.cpp
+            git clone --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp.git third_party/whisper.cpp
+          fi
           bash packages/cineaniplex_whisper/tool/build_apple.sh tvos tvos/Frameworks/CineAniPlexWhisper.xcframework
       # A party's voice call: the WebRTC build flutter_webrtc pins, its Apple TV slices (tvOS 17)
       - name: Fetch WebRTC for tvOS
@@ -945,7 +980,11 @@ jobs:
           plutil -p tvos/Frameworks/CineAniPlexUsenet-tvos.xcframework/Info.plist | grep -E 'LibraryIdentifier|SupportedPlatform'
       - name: Build whisper.cpp for the simulator
         run: |
-          git submodule update --init --depth 1 third_party/whisper.cpp
+          mkdir -p third_party
+          if [ ! -f third_party/whisper.cpp/src/whisper.cpp ]; then
+            rm -rf third_party/whisper.cpp
+            git clone --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp.git third_party/whisper.cpp
+          fi
           bash packages/cineaniplex_whisper/tool/build_apple.sh tvos-sim tvos/Frameworks/CineAniPlexWhisper.xcframework
       - name: Fetch WebRTC for tvOS
         run: bash tvos/scripts/fetch_webrtc.sh
