@@ -74,7 +74,8 @@ jobs:
             --platform "windows" `
             --label "Installer" `
             --version "${{ inputs.version }}" `
-            --github-url "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-Setup.exe"
+            --github-url "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/download/v${{ inputs.version }}/CineAniPlex-Setup.exe" `
+            --out-json "$PWD\dist\release_manifest.jsonl"
 
           python scripts/upload_telegram_release.py `
             --file "$PWD\dist\CineAniPlex-Windows.zip" `
@@ -82,4 +83,13 @@ jobs:
             --platform "windows" `
             --label "Portable zip" `
             --version "${{ inputs.version }}" `
-            --github-url "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/CineAniPlex-Windows.zip"
+            --github-url "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/download/v${{ inputs.version }}/CineAniPlex-Windows.zip" `
+            --out-json "$PWD\dist\release_manifest.jsonl"
+
+      - name: Upload D1 manifest JSONL artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-manifest-windows-v${{ inputs.version }}
+          path: dist/release_manifest.jsonl
+          if-no-files-found: warn

@@ -148,5 +148,14 @@ jobs:
               --platform "$platform" \
               --label "$label" \
               --version "${{ inputs.version }}" \
-              --github-url "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest/download/$name"
+              --github-url "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/download/$TAG/$name" \
+              --out-json "$PWD/dist/release_manifest.jsonl"
           done
+
+      - name: Upload D1 manifest JSONL artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-manifest-all-v${{ inputs.version }}
+          path: dist/release_manifest.jsonl
+          if-no-files-found: warn

@@ -12,6 +12,7 @@ import json
 import os
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -87,6 +88,16 @@ def register_release(api_secret: str, payload: dict) -> dict:
             )
             with urllib.request.urlopen(req, timeout=30) as resp:
                 return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as ex:
+            if ex.code == 429:
+                print(
+                    f"  WARN: {SITE_API} returned HTTP 429 (rate-limited / Cloudflare Error 1027); "
+                    "deferring D1 registration via --out-json.",
+                    file=sys.stderr,
+                )
+                return {"ok": False, "deferred": True, "status": 429}
+            last_err = ex
+            time.sleep(2 * attempt)
         except Exception as ex:
             last_err = ex
             time.sleep(2 * attempt)
@@ -101,6 +112,7 @@ def main():
     p.add_argument("--label", required=True)
     p.add_argument("--version", required=True)
     p.add_argument("--github-url", default=None)
+    p.add_argument("--out-json", default=None, help="Append JSONL record with telegramFileIds & sha256 for D1 upsert")
     args = p.parse_args()
 
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
@@ -139,6 +151,11 @@ def main():
         "githubUrl": args.github_url,
         "sha256": sha256,
     }
+    if args.out_json:
+        out_path = Path(args.out_json)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        with out_path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(payload) + "\n")
     res = register_release(api_secret, payload)
     print("Registered:", json.dumps(res, indent=2))
 
