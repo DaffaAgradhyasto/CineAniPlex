@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 
 import 'account/account.dart';
 import 'net.dart';
-import 'server_config.dart';
+import 'server_router.dart';
 
 const _filesChannel = MethodChannel('cineaniplex/files');
 

@@ -1,12 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../account/account.dart';
 import '../net.dart';
-import '../server_config.dart';
+import '../server_router.dart';
 
 @immutable
 class RealtimeEvent {

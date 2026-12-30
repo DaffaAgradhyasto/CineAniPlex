@@ -8,7 +8,7 @@ import 'package:flutter/material.dart';
 import '../../core/lean.dart';
 import '../../data/captions/caption_languages.dart';
 import '../../data/captions/hybrid_caption_controller.dart';
-import '../../theme/palette.dart';
+import '../../core/theme.dart';
 
 /// Draggable 2-line frosted-glass floating caption/lyric/translation pill.
 /// Top line: original text (smaller, 70% opacity, toggleable).
