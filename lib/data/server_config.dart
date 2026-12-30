@@ -7,7 +7,7 @@ const primaryAccountServer = 'https://www.cineaniplex.my.id';
 /// Automatic failover servers tried when primary returns HTTP 429 (Error 1027), 5xx, or times out.
 const accountServers = <String>[
   primaryAccountServer,
-  'https://cineaniplex-app.netlify.app',
+  'https://cineaniplex.netlify.app',
 ];
 
 /// Active account server URL — always shows `cineaniplex.my.id` to users while transparently
