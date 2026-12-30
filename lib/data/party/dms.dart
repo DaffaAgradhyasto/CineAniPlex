@@ -135,7 +135,7 @@ class Dms {
         threads.value = [for (final th in threads.value) (th.last?.expired ?? false) ? th.copyWith(clearLast: true, unread: 0) : th];
         _updateBadge();
       }
-      if (!RealtimeHub.isChannelOpen('user:$id') && t.tick % 4 == 0) {
+      if (!RealtimeHub.isChannelOpen('user:$id') && t.tick % 15 == 0) {
         unawaited(refresh());
         final p = openWith;
         if (p != null) {

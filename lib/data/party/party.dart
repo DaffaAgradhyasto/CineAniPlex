@@ -7,6 +7,7 @@ import 'package:pocketbase/pocketbase.dart';
 
 import '../account/account.dart';
 import '../app_settings.dart';
+import 'realtime_hub.dart';
 
 /// What other people see of an account in Party (the server's `profiles`, never the email).
 /// Private accounts come without bio, banner, status line and activity (friends get those), and
@@ -267,12 +268,13 @@ class PartyPresence {
       _input();
       return false;
     });
-    _timer = Timer.periodic(const Duration(seconds: 45), (_) {
+    _timer = Timer.periodic(const Duration(seconds: 300), (_) {
       // watching something isn't being away
       if (!away && activity == null && DateTime.now().difference(_lastInput) > _awayAfter) {
         away = true;
       }
-      // Always keep presence fresh on the server so active users never flip to Offline after 5 min.
+      // Skip HTTP presence heartbeat when WebSocket presence:global is already open!
+      if (RealtimeHub.isChannelOpen('presence:global')) return;
       _send({'afk': away, 'activity': activity});
     });
     Account.user.addListener(_signedIn);

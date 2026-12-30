@@ -419,7 +419,7 @@ class Account {
   static Future<void> startHeartbeat() async {
     _heartbeatTimer?.cancel();
     await _sendHeartbeat();
-    _heartbeatTimer = Timer.periodic(const Duration(minutes: 5), (_) => unawaited(_sendHeartbeat()));
+    _heartbeatTimer = Timer.periodic(const Duration(minutes: 15), (_) => unawaited(_sendHeartbeat()));
   }
 
   static Future<void> _sendHeartbeat() async {

@@ -160,7 +160,10 @@ class Rooms {
       if (e.event == 'presence:join' || e.event == 'presence:leave') _soon();
     });
     refresh();
-    _poll = Timer.periodic(const Duration(seconds: 15), (_) => refresh());
+    _poll = Timer.periodic(const Duration(seconds: 120), (_) {
+      if (RealtimeHub.isChannelOpen('presence:global') || (_watching != null && RealtimeHub.isChannelOpen('room:$_watching'))) return;
+      unawaited(refresh());
+    });
   }
 
   static Future<void> refresh() async {
@@ -199,7 +202,7 @@ class Rooms {
       }
     });
     // Fallback HTTP poll only if WebSocket is disconnected
-    _msgPoll = Timer.periodic(const Duration(seconds: 6), (_) async {
+    _msgPoll = Timer.periodic(const Duration(seconds: 30), (_) async {
       if (RealtimeHub.isChannelOpen(ch)) return;
       try {
         final list = await history(id);

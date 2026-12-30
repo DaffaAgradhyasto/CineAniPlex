@@ -117,7 +117,12 @@ abstract final class PluginIndex {
   @visibleForTesting
   static Directory? debugDir;
 
-  static String get _url => debugUrl ?? '$accountServer/plugins/index.json';
+  static const _cdnUrls = <String>[
+    'https://cdn.jsdelivr.net/gh/DaffaAgradhyasto/CineAniPlex@main/public/plugins-index.json',
+    'https://raw.githubusercontent.com/DaffaAgradhyasto/CineAniPlex/main/public/plugins-index.json',
+  ];
+
+  static String get _url => debugUrl ?? _cdnUrls.first;
 
   static PluginIndexData? _memory;
   static DateTime? _fetched;
@@ -156,9 +161,20 @@ abstract final class PluginIndex {
   static Future<PluginIndexData> _load() async {
     try {
       if (_url.startsWith('/')) throw StateError('no server');
-      final r = await netClient.get(Uri.parse(_url), headers: {'Accept': 'application/json'}).timeout(const Duration(seconds: 20));
-      if (r.statusCode != 200) throw StateError('HTTP ${r.statusCode}');
-      final text = utf8.decode(r.bodyBytes);
+      final targets = debugUrl != null
+          ? <String>[debugUrl!]
+          : <String>[..._cdnUrls, '$accountServer/plugins/index.json'];
+      String? text;
+      for (final target in targets) {
+        try {
+          final r = await netClient.get(Uri.parse(target), headers: {'Accept': 'application/json'}).timeout(const Duration(seconds: 20));
+          if (r.statusCode == 200) {
+            text = utf8.decode(r.bodyBytes);
+            break;
+          }
+        } catch (_) {}
+      }
+      if (text == null) throw StateError('all plugin index sources failed');
       final data = PluginIndexData.parse(text);
       _memory = data;
       _fetched = DateTime.now();

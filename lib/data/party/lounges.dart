@@ -319,7 +319,10 @@ class Lounges {
     replies.value = 0;
     if (id == null) return;
     refresh();
-    _poll = Timer.periodic(const Duration(seconds: 30), (_) => refresh());
+    _poll = Timer.periodic(const Duration(seconds: 180), (_) {
+      if (RealtimeHub.isChannelOpen('user:$id')) return;
+      unawaited(refresh());
+    });
     listen('cineaniplex_reply', _reply).then((u) {
       if (_uid == id) {
         _replySub = u;

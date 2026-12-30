@@ -117,7 +117,10 @@ class Friends {
       }
     });
     refresh();
-    _poll = Timer.periodic(const Duration(seconds: 30), (_) => refresh());
+    _poll = Timer.periodic(const Duration(seconds: 180), (_) {
+      if (RealtimeHub.isChannelOpen('user:$id')) return;
+      unawaited(refresh());
+    });
   }
 
   static void _stop() {

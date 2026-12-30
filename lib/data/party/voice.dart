@@ -375,7 +375,7 @@ class Voice {
     _refresh();
     _meshTimer?.cancel();
     // Fallback HTTP signaling poll only when WebSocket channel is down
-    _meshTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+    _meshTimer = Timer.periodic(const Duration(seconds: 10), (_) {
       if (!RealtimeHub.isChannelOpen(ch)) unawaited(_pollMeshSignals());
     });
     _statsTimer?.cancel();
