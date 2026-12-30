@@ -432,10 +432,26 @@ jobs:
       # so it travels inside a disk image (upstream's packaging).
       - name: Make the disk image
         run: |
+          rm -rf dmg-staging CineAniPlex-macos.dmg
           mkdir -p dmg-staging
           cp -R build/macos/Build/Products/Release/CineAniPlex.app dmg-staging/
           ln -s /Applications dmg-staging/Applications
-          hdiutil create -format ULMO -srcfolder dmg-staging -volname "CineAniPlex" CineAniPlex-macos.dmg
+          sync
+          ok=0
+          for attempt in 1 2 3 4 5; do
+            rm -f CineAniPlex-macos.dmg
+            if hdiutil create -format ULMO -srcfolder dmg-staging -volname "CineAniPlex" CineAniPlex-macos.dmg; then
+              ok=1
+              break
+            fi
+            echo "hdiutil ULMO attempt $attempt failed; waiting before retry..."
+            pkill -f diskimages-helper 2>/dev/null || true
+            sleep $((attempt * 10))
+          done
+          if [ "$ok" != "1" ]; then
+            echo "Falling back to UDZO format..."
+            hdiutil create -format UDZO -srcfolder dmg-staging -volname "CineAniPlex" CineAniPlex-macos.dmg
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: cineaniplex-macos
