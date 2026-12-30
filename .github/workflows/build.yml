@@ -602,6 +602,10 @@ jobs:
       - run: flutter build apk --release --split-per-abi
       - name: Verify APK signatures (v1+v2+v3 + CineAniPlex / Xarion)
         shell: bash
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" "$ANDROID_SDK_ROOT/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)
           if [ -z "$APKSIGNER" ]; then
@@ -609,8 +613,20 @@ jobs:
             exit 1
           fi
           for apk in build/app/outputs/flutter-apk/app-*-release.apk; do
-            echo "=== Verifying $apk ==="
-            out=$("$APKSIGNER" verify --verbose --print-certs "$apk")
+            echo "=== Signing (v1+v2+v3) & verifying $apk ==="
+            # AGP omits v1 JAR signing when minSdk >= 24 unless explicitly signed via apksigner;
+            # apply genuine v1+v2+v3 signatures with our permanent CineAniPlex / Xarion keystore.
+            "$APKSIGNER" sign \
+              --ks android/app/release.jks \
+              --ks-key-alias "${ANDROID_KEY_ALIAS:-cineaniplex}" \
+              --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+              --key-pass env:ANDROID_KEY_PASSWORD \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              --min-sdk-version 21 \
+              "$apk"
+            out=$("$APKSIGNER" verify --min-sdk-version 21 --verbose --print-certs "$apk")
             echo "$out" | grep -E "Verified using|Signer #1 certificate DN:|SHA-256 digest:"
             echo "$out" | grep -q "Verified using v1 scheme (JAR signing): true" || { echo "::error::$apk missing v1"; exit 1; }
             echo "$out" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" || { echo "::error::$apk missing v2"; exit 1; }
