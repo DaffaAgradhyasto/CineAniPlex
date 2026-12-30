@@ -1,11 +1,11 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:pocketbase/pocketbase.dart';
 
 import '../account/account.dart';
 import 'chat_quote.dart';
+import 'realtime_hub.dart';
 
 /// Topics a lounge can have, in the order the app offers them.
 const loungeTopics = {
@@ -274,14 +274,33 @@ class Lounges {
   static Future<dynamic> _send(String path, {String method = 'GET', Map<String, dynamic>? body, Map<String, dynamic>? query}) =>
       Account.pb.send(path, method: method, body: body ?? const {}, query: query ?? const {});
 
-  static Future<UnsubscribeFunc> _listen(String topic, void Function(Map<String, dynamic>) onData) => Account.pb.realtime.subscribe(topic, (e) {
-    try {
-      final d = jsonDecode(e.data);
-      if (d is Map<String, dynamic>) onData(d);
-    } catch (_) {}
-  });
+  static Future<UnsubscribeFunc> _listen(String topic, void Function(Map<String, dynamic>) onData) async {
+    RealtimeHub.start();
+    if (topic == 'cineaniplex_reply') {
+      final uid = Account.user.value?.id;
+      if (uid == null) return () async {};
+      final sub = RealtimeHub.on('user:$uid').listen((e) {
+        if (e.event == 'lounge:reply') onData(e.payload);
+      });
+      return () async => sub.cancel();
+    }
+    if (topic.startsWith('cineaniplex_lounge_')) {
+      final lid = topic.substring('cineaniplex_lounge_'.length);
+      final ch = 'lounge:$lid';
+      RealtimeHub.ensure(ch);
+      final sub = RealtimeHub.on(ch).listen((e) {
+        if (e.event == 'lounge:event') onData(e.payload);
+      });
+      return () async {
+        await sub.cancel();
+        RealtimeHub.leave(ch);
+      };
+    }
+    return () async {};
+  }
 
   static void start() {
+    RealtimeHub.start();
     Account.user.addListener(_userChanged);
     _userChanged();
   }

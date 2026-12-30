@@ -9,10 +9,13 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.hardware.input.InputManager
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Process
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import android.util.Log
@@ -638,28 +641,127 @@ class MainActivity : FlutterActivity() {
       }
     }
 
-    // CineAniPlex: a subtitle file of your own, for the player. Android's document picker (phones and
-    // tablets; many TVs have none, and then the app asks for a path instead); what is picked is
-    // copied into the app's cache under its own name and that path is answered, so no storage
-    // permission is needed and the name's language ("Film.en.srt") still counts.
-    // "pickBook": the same for a book of your own (an EPUB, for Novels): a bigger file is let in.
+    // CineAniPlex: cross-platform voice audio output routing (Speakers / Earpiece / Headphones / Bluetooth)
+    MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cineaniplex/audio").setMethodCallHandler { call, result ->
+      val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+      when (call.method) {
+        "getAudioOutputs" -> {
+          val list = mutableListOf<Map<String, String>>()
+          val seen = mutableSetOf<String>()
+          fun addOut(id: String, label: String) {
+            if (seen.add(id)) list.add(mapOf("id" to id, "label" to label))
+          }
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            for (d in am.availableCommunicationDevices) {
+              val label = when (d.type) {
+                AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Speaker"
+                AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "Earpiece"
+                AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET ->
+                  d.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Bluetooth headset"
+                AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE ->
+                  d.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Headphones"
+                else -> d.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Audio output"
+              }
+              addOut("${d.id}", label)
+            }
+          } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            addOut("speaker", "Speaker")
+            addOut("earpiece", "Earpiece")
+            for (d in am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+              when (d.type) {
+                AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ->
+                  addOut("bluetooth", d.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Bluetooth headset")
+                AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_USB_HEADSET ->
+                  addOut("wired", d.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Headphones")
+              }
+            }
+          } else {
+            addOut("speaker", "Speaker")
+            addOut("earpiece", "Earpiece")
+          }
+          result.success(list)
+        }
+        "setAudioOutput" -> {
+          val target = call.argument<String>("id") ?: ""
+          try {
+            am.mode = AudioManager.MODE_IN_COMMUNICATION
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+              val dev = am.availableCommunicationDevices.firstOrNull { "${it.id}" == target }
+              if (dev != null) {
+                am.setCommunicationDevice(dev)
+              } else if (target == "speaker") {
+                am.availableCommunicationDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }?.let { am.setCommunicationDevice(it) }
+              } else {
+                am.clearCommunicationDevice()
+              }
+            } else {
+              when (target) {
+                "bluetooth" -> {
+                  @Suppress("DEPRECATION")
+                  am.startBluetoothSco()
+                  @Suppress("DEPRECATION")
+                  am.isBluetoothScoOn = true
+                  @Suppress("DEPRECATION")
+                  am.isSpeakerphoneOn = false
+                }
+                "speaker" -> {
+                  @Suppress("DEPRECATION")
+                  am.stopBluetoothSco()
+                  @Suppress("DEPRECATION")
+                  am.isBluetoothScoOn = false
+                  @Suppress("DEPRECATION")
+                  am.isSpeakerphoneOn = true
+                }
+                else -> {
+                  @Suppress("DEPRECATION")
+                  am.stopBluetoothSco()
+                  @Suppress("DEPRECATION")
+                  am.isBluetoothScoOn = false
+                  @Suppress("DEPRECATION")
+                  am.isSpeakerphoneOn = false
+                }
+              }
+            }
+            result.success(true)
+          } catch (e: Exception) {
+            result.success(false)
+          }
+        }
+        else -> result.notImplemented()
+      }
+    }
+
+    // CineAniPlex: a subtitle file, book, or media item from Gallery (Photo Picker) or Files.
     MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cineaniplex/files").setMethodCallHandler { call, result ->
-      val isMedia = call.method == "pickMedia" || call.method == "pickImage"
+      val isGallery = call.method == "pickGalleryImage" || call.method == "pickGalleryMedia"
+      val isMedia = isGallery || call.method == "pickMedia" || call.method == "pickImage"
       if (call.method != "pickSubtitle" && call.method != "pickBook" && !isMedia) {
         result.notImplemented()
         return@setMethodCallHandler
       }
       pendingFileIsBook = call.method == "pickBook"
       pendingFileIsMedia = isMedia
-      val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
-        .addCategory(Intent.CATEGORY_OPENABLE)
-      when (call.method) {
-        "pickImage" -> intent.type = "image/*"
-        "pickMedia" -> {
-          intent.type = "*/*"
-          intent.putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
+      val intent = if (isGallery) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+          Intent(MediaStore.ACTION_PICK_IMAGES).apply {
+            type = if (call.method == "pickGalleryImage") "image/*" else "*/*"
+          }
+        } else {
+          Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI).apply {
+            type = if (call.method == "pickGalleryImage") "image/*" else "image/* video/*"
+          }
         }
-        else -> intent.type = "*/*"
+      } else {
+        Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).apply {
+          when (call.method) {
+            "pickImage" -> type = "image/*"
+            "pickMedia" -> {
+              type = "*/*"
+              putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
+            }
+            else -> type = "*/*"
+          }
+        }
       }
       pendingFile?.success(null)
       pendingFile = result
@@ -671,8 +773,8 @@ class MainActivity : FlutterActivity() {
         try {
           val fallback = Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE)
           when (call.method) {
-            "pickImage" -> fallback.type = "image/*"
-            "pickMedia" -> {
+            "pickImage", "pickGalleryImage" -> fallback.type = "image/*"
+            "pickMedia", "pickGalleryMedia" -> {
               fallback.type = "*/*"
               fallback.putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
             }

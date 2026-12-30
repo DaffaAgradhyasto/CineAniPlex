@@ -9,6 +9,7 @@ import 'chat_quote.dart';
 import 'friends.dart';
 import 'lounges.dart';
 import 'party.dart';
+import 'realtime_hub.dart';
 
 /// Messages last a day.
 const dmLifetime = Duration(hours: 24);
@@ -72,11 +73,13 @@ class Dms {
   static String? openWith;
 
   static final _unsubs = <UnsubscribeFunc>[];
+  static StreamSubscription<RealtimeEvent>? _wsSub;
   static String? _uid;
   static Timer? _tick;
   static final _typingSent = <String, DateTime>{};
 
   static void start() {
+    RealtimeHub.start();
     Account.user.addListener(_userChanged);
     Friends.lists.addListener(_updateBadge);
     Lounges.replies.addListener(_updateBadge);
@@ -88,6 +91,8 @@ class Dms {
     final id = u != null && u.termsAt != null ? u.id : null;
     if (id == _uid) return;
     _uid = id;
+    _wsSub?.cancel();
+    _wsSub = null;
     for (final u in _unsubs) {
       u().catchError((Object _) {});
     }
@@ -97,23 +102,27 @@ class Dms {
     typing.value = const {};
     _updateBadge();
     if (id == null) return;
+    RealtimeHub.start();
+    _wsSub = RealtimeHub.on('user:$id').listen((e) {
+      if (e.event == 'dm:message') {
+        final action = '${e.payload['action'] ?? 'create'}';
+        final raw = e.payload['message'];
+        if (raw is Map) {
+          final m = DmMessage.fromJson(Map<String, dynamic>.from(raw));
+          if (action == 'create' && !_polledIds.add(m.id)) return;
+          _apply(action, m);
+        }
+      } else if (e.event == 'dm:typing') {
+        final from = '${e.payload['from'] ?? ''}';
+        if (from.isNotEmpty) {
+          typing.value = {...typing.value, from: DateTime.now().add(const Duration(seconds: 6))};
+        }
+      } else if (e.event == 'dm:read') {
+        unawaited(refresh());
+      }
+    });
     refresh();
-    Account.pb
-        .collection('dm_messages')
-        .subscribe('*', (e) {
-          final r = e.record;
-          if (r != null) _apply(e.action, DmMessage.fromRecord(r));
-        })
-        .then(_unsubs.add, onError: (Object _) {});
-    Account.pb.realtime
-        .subscribe('cineaniplex_typing', (e) {
-          try {
-            final from = (jsonDecode(e.data) as Map<String, dynamic>)['from'] as String;
-            typing.value = {...typing.value, from: DateTime.now().add(const Duration(seconds: 6))};
-          } catch (_) {}
-        })
-        .then(_unsubs.add, onError: (Object _) {});
-    // typing fades; day-old conversations drop off
+    // typing fades; day-old conversations drop off; slow HTTP fallback only if WS is offline
     _tick = Timer.periodic(const Duration(seconds: 2), (t) {
       final now = DateTime.now();
       if (typing.value.values.any((until) => until.isBefore(now))) {
@@ -122,13 +131,11 @@ class Dms {
             if (e.value.isAfter(now)) e.key: e.value,
         };
       }
-      // expired messages leave; the conversation stays
       if (t.tick % 30 == 0 && threads.value.any((th) => th.last?.expired ?? false)) {
         threads.value = [for (final th in threads.value) (th.last?.expired ?? false) ? th.copyWith(clearLast: true, unread: 0) : th];
         _updateBadge();
       }
-      // Poll live DMs every 4 seconds (fallback when SSE isn't connected)
-      if (t.tick % 2 == 0) {
+      if (!RealtimeHub.isChannelOpen('user:$id') && t.tick % 4 == 0) {
         unawaited(refresh());
         final p = openWith;
         if (p != null) {
@@ -225,13 +232,15 @@ class Dms {
     } catch (_) {}
   }
 
-  /// "typing…" for [partner], at most every 2.5 s.
+  /// "typing…" for [partner], at most every 2.5 s (direct DO WebSocket relay with HTTP fallback).
   static void typingTo(String partner) {
     final now = DateTime.now();
     final last = _typingSent[partner];
     if (last != null && now.difference(last) < const Duration(milliseconds: 2500)) return;
     _typingSent[partner] = now;
-    Account.pb.send('/api/cineaniplex/dm/typing', method: 'POST', body: {'to': partner}).catchError((Object _) => null);
+    if (!RealtimeHub.send('user:$partner', 'dm:typing', {'from': _uid ?? ''})) {
+      Account.pb.send('/api/cineaniplex/dm/typing', method: 'POST', body: {'to': partner}).catchError((Object _) => null);
+    }
   }
 
   /// Takes back one of your messages, for both of you.

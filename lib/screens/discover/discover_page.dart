@@ -183,6 +183,27 @@ class _DiscoverPageState extends State<DiscoverPage> {
   late List<CatalogRef> _catalogs = _fitting();
   late List<DiscoverCatalogGroup> _groups = DiscoverCatalogGroup.group(_catalogs);
 
+  static const _shortsPackUrl = 'https://raw.githubusercontent.com/WizardOfXerox/VyseTV-Extensions/main/shorts.json';
+  bool _installingShorts = false;
+
+  Future<void> _installShortsPack() async {
+    if (_installingShorts) return;
+    setState(() => _installingShorts = true);
+    try {
+      final a = await Addons.install(_shortsPackUrl);
+      if (mounted) {
+        showToast(context, Text('${a.name} installed — loading Shorts!', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)), icon: Icons.check_circle_rounded);
+        _onAddons();
+      }
+    } catch (e) {
+      if (mounted) {
+        showToast(context, Text("Couldn't install Shorts pack: $e", style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)), icon: Icons.error_outline_rounded);
+      }
+    } finally {
+      if (mounted) setState(() => _installingShorts = false);
+    }
+  }
+
   static bool _isShortsCatalog(AddonCatalog c) =>
       c.type == 'shorts' || c.type == 'short' || c.name.toLowerCase().contains('short');
 
@@ -535,11 +556,23 @@ class _DiscoverPageState extends State<DiscoverPage> {
             if (isShorts) ...[
               const SizedBox(height: 16),
               Center(
-                child: PillButton(
-                  label: 'Browse Shorts plugins',
-                  icon: Icons.extension_rounded,
-                  primary: true,
-                  onTap: () => Navigator.of(context).push(ShellRoute<void>(child: const PluginIndexPage(shortsOnly: true))),
+                child: Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    PillButton(
+                      label: _installingShorts ? 'Installing…' : 'Install Shorts Pack',
+                      icon: _installingShorts ? Icons.hourglass_top_rounded : Icons.download_rounded,
+                      primary: true,
+                      onTap: _installingShorts ? null : _installShortsPack,
+                    ),
+                    PillButton(
+                      label: 'Browse Shorts plugins',
+                      icon: Icons.extension_rounded,
+                      onTap: () => Navigator.of(context).push(ShellRoute<void>(child: const PluginIndexPage(shortsOnly: true))),
+                    ),
+                  ],
                 ),
               ),
             ],

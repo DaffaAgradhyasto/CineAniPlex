@@ -10,6 +10,7 @@ import '../app_settings.dart';
 import '../sources/film_sources/source_settings.dart';
 import '../sources/plugins/js_plugins.dart' show PluginRef;
 import '../catalog/tmdb.dart' show Media;
+import 'realtime_hub.dart';
 import 'rooms.dart';
 
 Map<String, dynamic> _mediaJson(Media m) => {
@@ -223,6 +224,7 @@ class WatchParty {
   static int playerOpen = 0;
 
   static final _unsubs = <UnsubscribeFunc>[];
+  static StreamSubscription<RealtimeEvent>? _wsSub;
   static String? _uid;
   static String? _room;
 
@@ -369,6 +371,7 @@ class WatchParty {
       Account.pb.send('/api/cineaniplex/rooms/watch/p2p', method: 'POST', body: {'on': on}).catchError((Object _) => null);
 
   static void start() {
+    RealtimeHub.start();
     Account.user.addListener(_userChanged);
     Rooms.mine.addListener(_roomChanged);
     _userChanged();
@@ -379,6 +382,8 @@ class WatchParty {
     final id = u != null && u.termsAt != null ? u.id : null;
     if (id == _uid) return;
     _uid = id;
+    _wsSub?.cancel();
+    _wsSub = null;
     for (final u in _unsubs) {
       u().catchError((Object _) {});
     }
@@ -386,13 +391,27 @@ class WatchParty {
     state.value = null;
     _clearWaiting();
     if (id == null) return;
-    Account.pb.realtime.subscribe('cineaniplex_watch', (e) => _incoming(e.data)).then(_unsubs.add, onError: (Object _) {});
+    _bindRoomWs(_room);
+  }
+
+  static void _bindRoomWs(String? roomId) {
+    _wsSub?.cancel();
+    _wsSub = null;
+    if (roomId == null || roomId.isEmpty) return;
+    final ch = 'room:$roomId';
+    RealtimeHub.ensure(ch);
+    _wsSub = RealtimeHub.on(ch).listen((e) {
+      if (e.event == 'watch:update' || e.event == 'watch:sync') {
+        _incoming(jsonEncode({...e.payload, 'room': roomId}));
+      }
+    });
   }
 
   static void _roomChanged() {
     final id = Rooms.mine.value?.id;
     if (id == _room) return;
     _room = id;
+    _bindRoomWs(id);
     state.value = null;
     _clearWaiting();
     if (id != null) unawaited(refresh());
@@ -503,9 +522,13 @@ class WatchParty {
     } catch (_) {}
   }
 
-  /// The host's player reports a change (or its heartbeat).
+  /// The host's player reports a change (or its heartbeat): instant DO relay + D1 persist.
   static Future<void> report(WatchState s) async {
     state.value = s;
+    final rid = _room;
+    if (rid != null) {
+      RealtimeHub.send('room:$rid', 'watch:sync', s.toJson());
+    }
     try {
       await Account.pb.send('/api/cineaniplex/rooms/watch', method: 'POST', body: {'state': s.toJson()});
     } catch (_) {}

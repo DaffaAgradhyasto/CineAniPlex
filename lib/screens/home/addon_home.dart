@@ -138,13 +138,17 @@ class ShelfLook {
   final bool standIns;
 }
 
-class _CatalogShelfState extends State<CatalogShelf> {
+class _CatalogShelfState extends State<CatalogShelf> with AutomaticKeepAliveClientMixin {
   /// Posters until the first page says otherwise (a channel addon's square logos, say).
   late String _shape = MetaAddons.shapeOf(widget.ref);
+
+  @override
+  bool get wantKeepAlive => true;
 
   // (one that brings nothing back, or fails, isn't shown)
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final ref = widget.ref;
     final look = widget.look;
     // backdrops for a catalog of posters, when the look asks for them

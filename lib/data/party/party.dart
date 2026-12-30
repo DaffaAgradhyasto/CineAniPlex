@@ -218,8 +218,14 @@ class ImageLinks {
   static String sized(String url, {int? width, int? height}) {
     final uri = Uri.tryParse(url);
     final host = uri?.host.toLowerCase() ?? '';
-    // the app's own avatar sources need no proxy
-    if (host == 'image.tmdb.org' || host.endsWith('.nflxso.net')) return url;
+    // the app's own avatar and uploaded media sources need no proxy (wsrv.nl rejects /api/media streams)
+    if (host == 'image.tmdb.org' ||
+        host.endsWith('.nflxso.net') ||
+        host == 'cineaniplex.my.id' ||
+        host.endsWith('.cineaniplex.my.id') ||
+        url.contains('/api/media/')) {
+      return url;
+    }
     // Imgur turns the picture proxy away (HTTP 429: a tester's working i.imgur.com link was
     // "That link doesn't open as an image", 2026-12-14): Imgur's own smaller copy instead
     if (host == 'i.imgur.com' && uri != null) return _imgur(uri, (width ?? 0) > (height ?? 0) ? width! : (height ?? 0));
@@ -261,12 +267,13 @@ class PartyPresence {
       _input();
       return false;
     });
-    _timer = Timer.periodic(const Duration(seconds: 30), (_) {
+    _timer = Timer.periodic(const Duration(seconds: 45), (_) {
       // watching something isn't being away
       if (!away && activity == null && DateTime.now().difference(_lastInput) > _awayAfter) {
         away = true;
-        _send({'afk': true});
       }
+      // Always keep presence fresh on the server so active users never flip to Offline after 5 min.
+      _send({'afk': away, 'activity': activity});
     });
     Account.user.addListener(_signedIn);
     _signedIn();

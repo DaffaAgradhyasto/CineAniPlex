@@ -5,6 +5,7 @@ import 'package:pocketbase/pocketbase.dart';
 
 import '../account/account.dart';
 import 'party.dart';
+import 'realtime_hub.dart';
 
 /// Your friends, requests both ways, and who you blocked.
 class FriendLists {
@@ -24,6 +25,8 @@ class FriendLists {
 class Friends {
   static final lists = ValueNotifier<FriendLists>(FriendLists.empty);
   static final _unsubs = <UnsubscribeFunc>[];
+  static StreamSubscription<RealtimeEvent>? _wsSub;
+  static StreamSubscription<RealtimeEvent>? _presSub;
   static String? _uid;
   static Timer? _poll;
   static Timer? _debounce;
@@ -31,8 +34,67 @@ class Friends {
   static bool _again = false;
 
   static void start() {
+    RealtimeHub.start();
+    RealtimeHub.onlineIds.addListener(_applyLiveOnline);
     Account.user.addListener(_userChanged);
     _userChanged();
+  }
+
+  static void _applyLiveOnline() {
+    final live = RealtimeHub.onlineIds.value;
+    final cur = lists.value;
+    if (cur.friends.isEmpty) return;
+    var changed = false;
+    final updated = [
+      for (final f in cur.friends)
+        () {
+          final isNowOn = live.contains(f.id);
+          if (isNowOn && f.presence == 'offline') {
+            changed = true;
+            return PartyProfile(
+              id: f.id,
+              username: f.username,
+              name: f.name,
+              avatarUrl: f.avatarUrl,
+              bannerUrl: f.bannerUrl,
+              bio: f.bio,
+              customStatus: f.customStatus,
+              private: f.private,
+              presence: 'online',
+              activity: f.activity,
+              joined: f.joined,
+              lastSeen: f.lastSeen,
+              role: f.role,
+              group: f.group,
+              relation: f.relation,
+            );
+          }
+          if (!isNowOn && f.presence != 'offline') {
+            changed = true;
+            return PartyProfile(
+              id: f.id,
+              username: f.username,
+              name: f.name,
+              avatarUrl: f.avatarUrl,
+              bannerUrl: f.bannerUrl,
+              bio: f.bio,
+              customStatus: f.customStatus,
+              private: f.private,
+              presence: 'offline',
+              activity: f.activity,
+              joined: f.joined,
+              lastSeen: DateTime.now(),
+              role: f.role,
+              group: f.group,
+              relation: f.relation,
+            );
+          }
+          return f;
+        }(),
+    ]..sort(_onlineFirst);
+    if (changed) {
+      lists.value = FriendLists(friends: updated, incoming: cur.incoming, outgoing: cur.outgoing, blocked: cur.blocked);
+    }
   }
 
   static void _userChanged() {
@@ -45,16 +107,26 @@ class Friends {
       lists.value = FriendLists.empty;
       return;
     }
+    RealtimeHub.start();
+    _wsSub = RealtimeHub.on('user:$id').listen((e) {
+      if (e.event == 'friends:update') _soon();
+    });
+    _presSub = RealtimeHub.on('presence:global').listen((e) {
+      if (e.event == 'presence:join' || e.event == 'presence:leave' || e.event == 'presence:update') {
+        _applyLiveOnline();
+      }
+    });
     refresh();
     _poll = Timer.periodic(const Duration(seconds: 30), (_) => refresh());
-    for (final c in ['friendships', 'blocks']) {
-      Account.pb.collection(c).subscribe('*', (_) => _soon()).then(_unsubs.add, onError: (Object _) {});
-    }
   }
 
   static void _stop() {
     _poll?.cancel();
     _poll = null;
+    _wsSub?.cancel();
+    _wsSub = null;
+    _presSub?.cancel();
+    _presSub = null;
     for (final u in _unsubs) {
       u().catchError((Object _) {});
     }

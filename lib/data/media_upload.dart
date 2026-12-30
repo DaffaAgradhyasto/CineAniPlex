@@ -22,25 +22,29 @@ String? mediaMimeForPath(String path, {bool allowVideo = true}) {
   return null;
 }
 
-/// Opens the native gallery/file picker on Android, Windows, macOS, and Linux
-/// without adding extra native plugins that could break TV builds.
+/// Opens either the native Gallery / Photo Picker ([gallery]: true) or the native File Picker
+/// ([gallery]: false) on Android, Windows, macOS, and Linux.
 /// Returns the local file path, or null if cancelled or unavailable on this device.
-Future<String?> pickLocalMedia({bool allowVideo = true}) async {
+Future<String?> pickLocalMedia({bool allowVideo = true, bool gallery = true}) async {
   if (kIsWeb) return null;
   try {
     if (defaultTargetPlatform == TargetPlatform.android) {
-      final path = await _filesChannel.invokeMethod<String>(
-        allowVideo ? 'pickMedia' : 'pickImage',
-      );
+      final method = gallery
+          ? (allowVideo ? 'pickGalleryMedia' : 'pickGalleryImage')
+          : (allowVideo ? 'pickMedia' : 'pickImage');
+      final path = await _filesChannel.invokeMethod<String>(method);
       return (path != null && path.trim().isNotEmpty) ? path.trim() : null;
     }
     if (Platform.isWindows) {
       final filter = allowVideo
           ? 'Media files (*.png;*.jpg;*.jpeg;*.webp;*.gif;*.mp4;*.webm)|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.mp4;*.webm|All files (*.*)|*.*'
           : 'Images (*.png;*.jpg;*.jpeg;*.webp;*.gif)|*.png;*.jpg;*.jpeg;*.webp;*.gif|All files (*.*)|*.*';
+      final initDir = gallery ? r"$env:USERPROFILE\Pictures" : "";
+      final setDir = initDir.isNotEmpty ? "if (Test-Path $initDir) { \$d.InitialDirectory = $initDir }; " : "";
       final script =
           "Add-Type -AssemblyName System.Windows.Forms; "
           "\$d = New-Object System.Windows.Forms.OpenFileDialog; "
+          "$setDir"
           "\$d.Filter = '$filter'; "
           "if (\$d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write(\$d.FileName) }";
       final res = await Process.run('powershell', ['-NoProfile', '-Sta', '-Command', script]);
@@ -72,7 +76,8 @@ Future<String?> pickLocalMedia({bool allowVideo = true}) async {
   return null;
 }
 
-/// Uploads a local image, GIF, or video (max 18 MB) to the CineAniPlex media endpoint.
+/// Uploads a local image, GIF, or video (max 18 MB) to the CineAniPlex media endpoint
+/// using DNS-over-HTTPS resilient HTTP with retry.
 /// Throws a plain-language String error on failure.
 Future<String> uploadLocalMediaFile(String rawPath, {bool allowVideo = true}) async {
   final cleanPath = rawPath.trim().replaceAll('"', '');
@@ -100,20 +105,33 @@ Future<String> uploadLocalMediaFile(String rawPath, {bool allowVideo = true}) as
     throw 'Please sign in first to upload from your device.';
   }
   final fname = cleanPath.split(RegExp(r'[\\/]')).last;
-  final res = await netClient
-      .post(
-        Uri.parse('$accountServer/api/media/upload'),
-        headers: {
-          'Authorization': 'Bearer $token',
-          'Content-Type': mime,
-          'X-File-Name': fname,
-        },
-        body: bytes,
-      )
-      .timeout(const Duration(seconds: 60));
-  final data = jsonDecode(res.body) as Map<String, dynamic>;
-  if (res.statusCode != 200 || data['ok'] != true || data['url'] is! String) {
-    throw '${data['error'] ?? 'Upload failed (HTTP ${res.statusCode})'}';
+  Object? lastErr;
+  for (var attempt = 0; attempt < 2; attempt++) {
+    final client = resilientClient();
+    try {
+      final res = await client
+          .post(
+            Uri.parse('$accountServer/api/media/upload'),
+            headers: {
+              'Authorization': 'Bearer $token',
+              'Content-Type': mime,
+              'X-File-Name': fname,
+            },
+            body: bytes,
+          )
+          .timeout(const Duration(seconds: 60));
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      if (res.statusCode == 200 && data['ok'] == true && data['url'] is String) {
+        return data['url'] as String;
+      }
+      throw '${data['error'] ?? 'Upload failed (HTTP ${res.statusCode})'}';
+    } catch (e) {
+      lastErr = e;
+      if (e is String) rethrow;
+      if (attempt == 0) await Future<void>.delayed(const Duration(milliseconds: 600));
+    } finally {
+      client.close();
+    }
   }
-  return data['url'] as String;
+  throw lastErr is String ? lastErr : "Couldn't upload media. Check your connection and try again.";
 }

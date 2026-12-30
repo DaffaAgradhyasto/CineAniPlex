@@ -452,7 +452,7 @@ class _ProfileDialogState extends State<_ProfileDialog> {
     super.dispose();
   }
 
-  Future<void> _uploadFor({required bool banner}) async {
+  Future<void> _uploadFor({required bool banner, bool gallery = true}) async {
     setState(() {
       if (banner) {
         _uploadingBanner = true;
@@ -462,7 +462,7 @@ class _ProfileDialogState extends State<_ProfileDialog> {
       _mediaError = null;
     });
     try {
-      final path = await pickLocalMedia(allowVideo: banner);
+      final path = await pickLocalMedia(allowVideo: banner, gallery: gallery);
       if (path == null) return;
       final url = await uploadLocalMediaFile(path, allowVideo: banner);
       if (!mounted) return;
@@ -592,14 +592,24 @@ class _ProfileDialogState extends State<_ProfileDialog> {
           runSpacing: 8,
           children: [
             PillButton(
-              icon: _uploadingAvatar ? Icons.hourglass_top_rounded : Icons.photo_camera_outlined,
-              label: _uploadingAvatar ? 'Uploading…' : 'Upload photo',
-              onTap: (_uploadingAvatar || _uploadingBanner) ? () {} : () => _uploadFor(banner: false),
+              icon: _uploadingAvatar ? Icons.hourglass_top_rounded : Icons.photo_library_rounded,
+              label: _uploadingAvatar ? 'Uploading…' : 'Photo · Gallery',
+              onTap: (_uploadingAvatar || _uploadingBanner) ? () {} : () => _uploadFor(banner: false, gallery: true),
+            ),
+            PillButton(
+              icon: Icons.folder_open_rounded,
+              label: 'Photo · Files',
+              onTap: (_uploadingAvatar || _uploadingBanner) ? () {} : () => _uploadFor(banner: false, gallery: false),
             ),
             PillButton(
               icon: _uploadingBanner ? Icons.hourglass_top_rounded : Icons.panorama_outlined,
-              label: _uploadingBanner ? 'Uploading…' : 'Upload banner',
-              onTap: (_uploadingAvatar || _uploadingBanner) ? () {} : () => _uploadFor(banner: true),
+              label: _uploadingBanner ? 'Uploading…' : 'Banner · Gallery',
+              onTap: (_uploadingAvatar || _uploadingBanner) ? () {} : () => _uploadFor(banner: true, gallery: true),
+            ),
+            PillButton(
+              icon: Icons.folder_open_rounded,
+              label: 'Banner · Files',
+              onTap: (_uploadingAvatar || _uploadingBanner) ? () {} : () => _uploadFor(banner: true, gallery: false),
             ),
             if (_avatarUrl.isNotEmpty || _bannerUrl.isNotEmpty)
               PillButton(

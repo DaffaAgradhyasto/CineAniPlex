@@ -7,6 +7,7 @@ import 'package:pocketbase/pocketbase.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'account.dart';
+import '../party/realtime_hub.dart';
 import '../profiles/profiles.dart' show Profiles;
 
 /// One kind of data the account keeps in step with this device.
@@ -84,6 +85,7 @@ class AccountSync {
   static Map<String, Map<String, _Known>> _known = {};
   static final _ids = <String, String>{}; // "kind/key" -> record id
   static UnsubscribeFunc? _unsub;
+  static StreamSubscription<RealtimeEvent>? _wsSub;
   static Timer? _deltaTimer;
   static int _lastServerMs = 0;
   static final _timers = <String, Timer>{};
@@ -137,6 +139,8 @@ class AccountSync {
   static void _stop() {
     _unsub?.call();
     _unsub = null;
+    _wsSub?.cancel();
+    _wsSub = null;
     _deltaTimer?.cancel();
     _deltaTimer = null;
     for (final t in _timers.values) {
@@ -272,28 +276,37 @@ class AccountSync {
     _saveKnown();
   }
 
-  // ── live updates from other devices (3s delta polling + SSE fallback) ──
+  // ── live updates from other devices (instant DO WebSocket push + slow delta fallback) ──
 
   static Future<void> _subscribe() async {
     _deltaTimer?.cancel();
-    _deltaTimer = Timer.periodic(const Duration(seconds: 3), (_) => unawaited(_pollDelta()));
-    _unsub?.call();
-    try {
-      _unsub = await _col.subscribe('*', (e) {
-        final r = e.record;
-        if (r == null || _user == null) return;
-        final kind = r.getStringValue('kind'), key = r.getStringValue('key');
-        if (!_sources.containsKey(kind)) return;
-        if (e.action == 'delete') {
-          _ids.remove('$kind/$key');
-          return;
-        }
-        _ids['$kind/$key'] = r.id;
-        _onRemote(kind, key, _Remote.of(r));
+    _wsSub?.cancel();
+    final uid = _user;
+    if (uid != null) {
+      RealtimeHub.start();
+      _wsSub = RealtimeHub.on('user:$uid').listen((e) {
+        if (e.event != 'sync:item') return;
+        final p = e.payload;
+        final kind = '${p['kind'] ?? ''}';
+        final key = '${p['key'] ?? ''}';
+        if (kind.isEmpty || key.isEmpty || !_sources.containsKey(kind)) return;
+        final itemProfile = '${p['profile'] ?? 'default'}';
+        if (kind != 'profiles' && itemProfile != _profileId && itemProfile != '_account_') return;
+        final id = '${p['id'] ?? ''}';
+        if (id.isNotEmpty) _ids['$kind/$key'] = id;
+        final data = p['data'] is Map ? Map<String, dynamic>.from(p['data'] as Map) : <String, dynamic>{};
+        final updatedMs = (p['updated_ms'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch;
+        final deleted = p['deleted'] == true;
+        if (updatedMs > _lastServerMs) _lastServerMs = updatedMs;
+        _onRemote(kind, key, _Remote(id, data, updatedMs, deleted));
       });
-    } catch (_) {
-      // Delta polling keeps real-time sync active across TV, phone, and desktop.
     }
+    _deltaTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (uid != null && RealtimeHub.isChannelOpen('user:$uid')) return;
+      unawaited(_pollDelta());
+    });
+    _unsub?.call();
+    _unsub = null;
   }
 
   static bool _pollingDelta = false;

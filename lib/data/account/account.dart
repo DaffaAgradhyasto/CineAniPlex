@@ -151,8 +151,9 @@ class Account {
 
   /// Exchanges a short-lived Google OAuth handoff code from the Worker for a JWT + user record.
   static Future<bool> exchangeGoogleCode(String code) async {
+    final client = resilientClient();
     try {
-      final res = await netClient
+      final res = await client
           .post(
             Uri.parse('$accountServer/api/auth/google/exchange'),
             headers: {'Content-Type': 'application/json'},
@@ -169,13 +170,16 @@ class Account {
       return true;
     } catch (_) {
       return false;
+    } finally {
+      client.close();
     }
   }
 
   /// Polls a TV QR Google OAuth session until signed in.
   static Future<bool> pollGoogleTv(String session) async {
+    final client = resilientClient();
     try {
-      final res = await netClient
+      final res = await client
           .get(Uri.parse('$accountServer/api/auth/google/poll?session=${Uri.encodeComponent(session)}'))
           .timeout(const Duration(seconds: 10));
       if (res.statusCode != 200) return false;
@@ -189,6 +193,8 @@ class Account {
       return true;
     } catch (_) {
       return false;
+    } finally {
+      client.close();
     }
   }
 
@@ -364,12 +370,15 @@ class Account {
   static Future<String?> usernameProblem(String name) async {
     final n = name.trim().toLowerCase();
     if (!RegExp(r'^[a-z0-9_.]{3,20}$').hasMatch(n)) return 'invalid';
+    final client = resilientClient();
     try {
-      final r = await netClient.get(Uri.parse('$accountServer/api/cineaniplex/username/${Uri.encodeComponent(n)}')).timeout(const Duration(seconds: 15));
+      final r = await client.get(Uri.parse('$accountServer/api/cineaniplex/username/${Uri.encodeComponent(n)}')).timeout(const Duration(seconds: 15));
       final j = json.decode(r.body) as Map<String, dynamic>;
       return j['available'] == true ? null : (j['reason'] as String? ?? 'taken');
     } catch (_) {
       return 'unknown'; // can't check right now; the server still refuses duplicates on sign-up
+    } finally {
+      client.close();
     }
   }
 
@@ -422,22 +431,27 @@ class Account {
         await prefs.setString(_deviceIdKey, deviceId);
       }
       final label = user.value?.username.isNotEmpty == true ? '@${user.value!.username}' : AppSettings.displayName.value;
-      final res = await netClient
-          .post(
-            Uri.parse('$accountServer/api/device/heartbeat'),
-            headers: {'Content-Type': 'application/json'},
-            body: json.encode({
-              'deviceId': deviceId,
-              'label': label,
-              'platform': kIsWeb ? 'web' : defaultTargetPlatform.name,
-              'appVersion': '1.4.0',
-            }),
-          )
-          .timeout(const Duration(seconds: 10));
-      if (res.statusCode == 200) {
-        final j = json.decode(res.body) as Map<String, dynamic>;
-        deviceBanned.value = j['banned'] == true;
-        deviceMuted.value = j['muted'] == true;
+      final client = resilientClient();
+      try {
+        final res = await client
+            .post(
+              Uri.parse('$accountServer/api/device/heartbeat'),
+              headers: {'Content-Type': 'application/json'},
+              body: json.encode({
+                'deviceId': deviceId,
+                'label': label,
+                'platform': kIsWeb ? 'web' : defaultTargetPlatform.name,
+                'appVersion': '1.5.0',
+              }),
+            )
+            .timeout(const Duration(seconds: 10));
+        if (res.statusCode == 200) {
+          final j = json.decode(res.body) as Map<String, dynamic>;
+          deviceBanned.value = j['banned'] == true;
+          deviceMuted.value = j['muted'] == true;
+        }
+      } finally {
+        client.close();
       }
     } catch (_) {}
   }

@@ -74,9 +74,12 @@ class Shelf<T> extends StatefulWidget {
   State<Shelf<T>> createState() => _ShelfState<T>();
 }
 
-class _ShelfState<T> extends State<Shelf<T>> {
+class _ShelfState<T> extends State<Shelf<T>> with AutomaticKeepAliveClientMixin {
   final _scroll = ScrollController();
   late Future<List<T>> _future = _ask();
+
+  @override
+  bool get wantKeepAlive => true;
 
   /// The load failed (the row shows Retry).
   bool _failed = false;
@@ -119,14 +122,17 @@ class _ShelfState<T> extends State<Shelf<T>> {
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<List<T>>(
-    future: _future,
-    builder: (context, snap) {
-      // nothing came back: no empty row (nor a failed one, where it asks)
-      if ((snap.data?.isEmpty ?? false) || (snap.hasError && widget.hideOnError)) return const SizedBox.shrink();
-      return _row(context, snap);
-    },
-  );
+  Widget build(BuildContext context) {
+    super.build(context);
+    return FutureBuilder<List<T>>(
+      future: _future,
+      builder: (context, snap) {
+        // nothing came back: no empty row (nor a failed one, where it asks)
+        if ((snap.data?.isEmpty ?? false) || (snap.hasError && widget.hideOnError)) return const SizedBox.shrink();
+        return _row(context, snap);
+      },
+    );
+  }
 
   Widget _row(BuildContext context, AsyncSnapshot<List<T>> snap) {
     final inset = Layout.inset(context);

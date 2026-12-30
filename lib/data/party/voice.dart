@@ -9,9 +9,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../account/account.dart';
 import '../net.dart';
+import 'realtime_hub.dart';
 import 'rooms.dart';
 import 'voice_background.dart';
 import 'voice_lg.dart';
+
+const _audioChannel = MethodChannel('cineaniplex/audio');
 
 enum VoiceState { off, connecting, on }
 
@@ -90,18 +93,24 @@ class Voice {
   static Timer? _lgTimer;
   static bool get _lg => _lgTimer != null;
 
-  // Free Forever P2P WebRTC audio mesh state (used when Worker returns mode == 'webrtc')
+  // Free Forever P2P WebRTC audio mesh state (DO WebSocket signaling + Perfect Negotiation)
   static bool _meshActive = false;
   static Timer? _meshTimer;
+  static Timer? _statsTimer;
+  static StreamSubscription<RealtimeEvent>? _wsSub;
   static int _meshSince = 0;
   static String? _myPeerId;
   static rtc.MediaStream? _localStream;
   static List<Map<String, dynamic>> _iceServers = const [
     {'urls': 'stun:stun.l.google.com:19302'},
     {'urls': 'stun:stun1.l.google.com:19302'},
+    {'urls': 'stun:stun.cloudflare.com:3478'},
   ];
   static final _peers = <String, rtc.RTCPeerConnection>{};
+  static final _makingOffer = <String>{};
+  static final _ignoringOffer = <String>{};
   static final _remoteTracks = <String, rtc.MediaStreamTrack>{};
+  static String? _selectedMobileOutputId;
 
   static bool get canTalk => _room?.localParticipant?.permissions.canPublish ?? true;
 
@@ -291,7 +300,8 @@ class Voice {
 
   static Future<void> _ended() => _cleanup();
 
-  /// Free forever P2P WebRTC audio mesh signaled through Cloudflare Worker + D1.
+  /// Free forever P2P WebRTC audio mesh signaled instantly via Cloudflare Durable Object WebSockets
+  /// with Perfect Negotiation (prevents offer/answer glare & stuck "connecting...").
   static Future<void> _joinWebRtcMesh(String roomId, Map<String, dynamic> info) async {
     _meshActive = true;
     _roomId = roomId;
@@ -319,15 +329,75 @@ class Voice {
       micOn.value = false;
     }
 
+    final ch = 'room:$roomId';
+    RealtimeHub.start();
+    RealtimeHub.ensure(ch);
+    _wsSub?.cancel();
+    _wsSub = RealtimeHub.on(ch).listen((e) {
+      if (!_meshActive || _roomId != roomId) return;
+      if (e.event == 'voice:signal') {
+        unawaited(_handleSignal(roomId, e.payload));
+      } else if (e.event == 'voice:peer_joined') {
+        final pid = '${e.payload['userId'] ?? ''}';
+        if (pid.isNotEmpty && pid != _myPeerId) {
+          final isPolite = (_myPeerId ?? '').compareTo(pid) < 0;
+          unawaited(_ensurePeer(pid, makeOffer: !isPolite));
+        }
+      } else if (e.event == 'voice:peer_left') {
+        final pid = '${e.payload['userId'] ?? ''}';
+        if (pid.isNotEmpty) {
+          _remoteTracks.remove(pid);
+          _peers.remove(pid)?.close().catchError((Object _) {});
+          speaking.value = {...speaking.value}..remove(pid);
+          _refresh();
+        }
+      } else if (e.event == 'voice:speaking') {
+        final uid = '${e.payload['userId'] ?? ''}';
+        final on = e.payload['speaking'] == true;
+        if (uid.isNotEmpty && uid != _myPeerId) {
+          final next = {...speaking.value};
+          if (on) {
+            next.add(uid);
+          } else {
+            next.remove(uid);
+          }
+          if (!setEquals(next, speaking.value)) speaking.value = next;
+        }
+      }
+    });
+
     state.value = VoiceState.on;
     final existingPeers = ((info['peers'] as List?) ?? const []).map((e) => '$e').where((id) => id.isNotEmpty && id != _myPeerId).toList();
     for (final pid in existingPeers) {
-      await _ensurePeer(pid, makeOffer: true);
+      final isPolite = (_myPeerId ?? '').compareTo(pid) < 0;
+      await _ensurePeer(pid, makeOffer: !isPolite);
     }
     _refresh();
     _meshTimer?.cancel();
-    _meshTimer = Timer.periodic(const Duration(milliseconds: 1200), (_) => unawaited(_pollMeshSignals()));
+    // Fallback HTTP signaling poll only when WebSocket channel is down
+    _meshTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (!RealtimeHub.isChannelOpen(ch)) unawaited(_pollMeshSignals());
+    });
+    _statsTimer?.cancel();
+    _statsTimer = Timer.periodic(const Duration(milliseconds: 350), (_) => unawaited(_pollSpeakingStats()));
     unawaited(VoiceBackground.start());
+  }
+
+  static void _emitSignal(String roomId, String to, String kind, Map<String, dynamic> payload) {
+    final sentWs = RealtimeHub.send(
+      'room:$roomId',
+      'voice:signal',
+      {'to': to, 'kind': kind, 'payload': payload},
+      to: to,
+    );
+    if (!sentWs) {
+      unawaited(Account.pb.send('/api/cineaniplex/rooms/voice/signal', method: 'POST', body: {
+        'roomId': roomId,
+        'to': to,
+        'kind': kind,
+        'payload': payload,
+      }).catchError((Object _) => null));
+    }
   }
 
   static Future<rtc.RTCPeerConnection> _ensurePeer(String peerId, {required bool makeOffer}) async {
@@ -343,12 +413,11 @@ class Voice {
     }
     pc.onIceCandidate = (c) {
       if (c.candidate == null || _roomId == null) return;
-      unawaited(Account.pb.send('/api/cineaniplex/rooms/voice/signal', method: 'POST', body: {
-        'roomId': _roomId,
-        'to': peerId,
-        'kind': 'ice',
-        'payload': {'candidate': c.candidate, 'sdpMid': c.sdpMid, 'sdpMLineIndex': c.sdpMLineIndex},
-      }).catchError((Object _) => null));
+      _emitSignal(_roomId!, peerId, 'ice', {
+        'candidate': c.candidate,
+        'sdpMid': c.sdpMid,
+        'sdpMLineIndex': c.sdpMLineIndex,
+      });
     };
     pc.onTrack = (e) {
       if (e.track.kind == 'audio') {
@@ -360,23 +429,87 @@ class Voice {
       }
     };
     pc.onConnectionState = (s) {
-      if (s == rtc.RTCPeerConnectionState.RTCPeerConnectionStateFailed || s == rtc.RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
+      if (s == rtc.RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
+        unawaited(pc.restartIce());
+      } else if (s == rtc.RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
         _remoteTracks.remove(peerId);
         _peers.remove(peerId)?.close().catchError((Object _) {});
         _refresh();
       }
     };
     if (makeOffer && _roomId != null) {
-      final offer = await pc.createOffer({'offerToReceiveAudio': true, 'offerToReceiveVideo': false});
-      await pc.setLocalDescription(offer);
-      await Account.pb.send('/api/cineaniplex/rooms/voice/signal', method: 'POST', body: {
-        'roomId': _roomId,
-        'to': peerId,
-        'kind': 'offer',
-        'payload': {'sdp': offer.sdp, 'type': offer.type},
-      });
+      try {
+        _makingOffer.add(peerId);
+        final offer = await pc.createOffer({'offerToReceiveAudio': true, 'offerToReceiveVideo': false});
+        await pc.setLocalDescription(offer);
+        _emitSignal(_roomId!, peerId, 'offer', {'sdp': offer.sdp, 'type': offer.type});
+      } finally {
+        _makingOffer.remove(peerId);
+      }
     }
     return pc;
+  }
+
+  static Future<void> _handleSignal(String rid, Map<String, dynamic> s) async {
+    final ts = (s['createdAt'] as num?)?.toInt() ?? 0;
+    if (ts > _meshSince) _meshSince = ts;
+    final from = '${s['from'] ?? ''}';
+    final kind = '${s['kind'] ?? ''}';
+    final payload = s['payload'];
+    if (from.isEmpty || from == _myPeerId || payload is! Map) return;
+    final isPolite = (_myPeerId ?? '').compareTo(from) < 0;
+    try {
+      if (kind == 'offer') {
+        final pc = await _ensurePeer(from, makeOffer: false);
+        final state = pc.signalingState;
+        final offerCollision = _makingOffer.contains(from) ||
+            state != rtc.RTCSignalingState.RTCSignalingStateStable;
+        final ignore = !isPolite && offerCollision;
+        if (ignore) {
+          _ignoringOffer.add(from);
+          return;
+        }
+        _ignoringOffer.remove(from);
+        await pc.setRemoteDescription(rtc.RTCSessionDescription('${payload['sdp']}', '${payload['type']}'));
+        final ans = await pc.createAnswer({'offerToReceiveAudio': true, 'offerToReceiveVideo': false});
+        await pc.setLocalDescription(ans);
+        _emitSignal(rid, from, 'answer', {'sdp': ans.sdp, 'type': ans.type});
+      } else if (kind == 'answer') {
+        final pc = _peers[from];
+        if (pc != null && pc.signalingState != rtc.RTCSignalingState.RTCSignalingStateStable) {
+          await pc.setRemoteDescription(rtc.RTCSessionDescription('${payload['sdp']}', '${payload['type']}'));
+        }
+      } else if (kind == 'ice') {
+        if (_ignoringOffer.contains(from)) return;
+        final pc = await _ensurePeer(from, makeOffer: false);
+        await pc.addCandidate(rtc.RTCIceCandidate(
+          payload['candidate'] as String?,
+          payload['sdpMid'] as String?,
+          (payload['sdpMLineIndex'] as num?)?.toInt(),
+        ));
+      }
+    } catch (_) {
+      // Ignore transient negotiation race; ICE restart or peer refresh recovers cleanly
+    }
+  }
+
+  static Future<void> _pollSpeakingStats() async {
+    if (!_meshActive || _peers.isEmpty) return;
+    final active = <String>{};
+    for (final entry in [..._peers.entries]) {
+      try {
+        final reports = await entry.value.getStats();
+        for (final r in reports) {
+          if (r.type == 'inbound-rtp' && r.values['kind'] == 'audio') {
+            final lvl = (r.values['audioLevel'] as num?)?.toDouble() ?? 0.0;
+            if (lvl > 0.04) active.add(entry.key);
+          }
+        }
+      } catch (_) {}
+    }
+    if (!setEquals(active, speaking.value)) {
+      speaking.value = active;
+    }
   }
 
   static bool _pollingMesh = false;
@@ -388,36 +521,7 @@ class Voice {
       final j = await Account.pb.send('/api/cineaniplex/rooms/voice/signal', query: {'room': rid, 'since': '$_meshSince'}) as Map<String, dynamic>;
       final signals = ((j['signals'] as List?) ?? const []).cast<Map<String, dynamic>>();
       for (final s in signals) {
-        final ts = (s['createdAt'] as num?)?.toInt() ?? 0;
-        if (ts > _meshSince) _meshSince = ts;
-        final from = '${s['from'] ?? ''}';
-        final kind = '${s['kind'] ?? ''}';
-        final payload = s['payload'];
-        if (from.isEmpty || from == _myPeerId || payload is! Map) continue;
-        if (kind == 'offer') {
-          final pc = await _ensurePeer(from, makeOffer: false);
-          await pc.setRemoteDescription(rtc.RTCSessionDescription('${payload['sdp']}', '${payload['type']}'));
-          final ans = await pc.createAnswer({'offerToReceiveAudio': true, 'offerToReceiveVideo': false});
-          await pc.setLocalDescription(ans);
-          await Account.pb.send('/api/cineaniplex/rooms/voice/signal', method: 'POST', body: {
-            'roomId': rid,
-            'to': from,
-            'kind': 'answer',
-            'payload': {'sdp': ans.sdp, 'type': ans.type},
-          });
-        } else if (kind == 'answer') {
-          final pc = _peers[from];
-          if (pc != null) {
-            await pc.setRemoteDescription(rtc.RTCSessionDescription('${payload['sdp']}', '${payload['type']}'));
-          }
-        } else if (kind == 'ice') {
-          final pc = await _ensurePeer(from, makeOffer: false);
-          await pc.addCandidate(rtc.RTCIceCandidate(
-            payload['candidate'] as String?,
-            payload['sdpMid'] as String?,
-            (payload['sdpMLineIndex'] as num?)?.toInt(),
-          ));
-        }
+        await _handleSignal(rid, s);
       }
       final peers = ((j['peers'] as List?) ?? const []).map((e) => '$e').toSet();
       final gone = _peers.keys.where((k) => !peers.contains(k)).toList();
@@ -439,7 +543,13 @@ class Voice {
     _lgTimer = null;
     _meshTimer?.cancel();
     _meshTimer = null;
+    _statsTimer?.cancel();
+    _statsTimer = null;
+    _wsSub?.cancel();
+    _wsSub = null;
     _meshActive = false;
+    _makingOffer.clear();
+    _ignoringOffer.clear();
     for (final pc in _peers.values) {
       unawaited(pc.close().catchError((Object _) {}));
     }
@@ -561,17 +671,47 @@ class Voice {
     };
   }
 
-  // ── devices (desktop) ──
+  // ── devices (all platforms: Android, iOS, Windows, macOS, Linux) ──
 
   static Future<List<lk.MediaDevice>> inputs() => lk.Hardware.instance.audioInputs();
-  static Future<List<lk.MediaDevice>> outputs() => lk.Hardware.instance.audioOutputs();
+  static Future<List<lk.MediaDevice>> outputs() async {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        final raw = await _audioChannel.invokeMethod<List<dynamic>>('getAudioOutputs');
+        if (raw != null && raw.isNotEmpty) {
+          return [
+            for (final item in raw)
+              if (item is Map)
+                lk.MediaDevice(
+                  '${item['id']}',
+                  '${item['label']}',
+                  'audiooutput',
+                  null,
+                ),
+          ];
+        }
+      } catch (_) {}
+      return const [
+        lk.MediaDevice('speaker', 'Speaker', 'audiooutput', null),
+        lk.MediaDevice('earpiece', 'Earpiece', 'audiooutput', null),
+      ];
+    }
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+      return const [
+        lk.MediaDevice('speaker', 'Speaker', 'audiooutput', null),
+        lk.MediaDevice('earpiece', 'Receiver / Headphones', 'audiooutput', null),
+      ];
+    }
+    return lk.Hardware.instance.audioOutputs();
+  }
 
   /// Whether sound looks to be going to headphones, going by the output's name. A hint only:
   /// Windows often calls a plugged-in headset "Speakers".
   static Future<bool> onHeadphones() async {
     try {
       final all = await outputs();
-      final now = lk.Hardware.instance.selectedAudioOutput ?? (all.isEmpty ? null : all.first);
+      final nowId = outputId;
+      final now = all.where((d) => d.deviceId == nowId).firstOrNull ?? (all.isEmpty ? null : all.first);
       return now != null && RegExp(r'head(phone|set)|ear(phone|bud)|airpods|\bbuds\b|bluetooth|wired', caseSensitive: false).hasMatch(now.label);
     } catch (_) {
       return false;
@@ -579,7 +719,9 @@ class Voice {
   }
 
   static String? get inputId => lk.Hardware.instance.selectedAudioInput?.deviceId;
-  static String? get outputId => lk.Hardware.instance.selectedAudioOutput?.deviceId;
+  static String? get outputId => (!kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS))
+      ? (_selectedMobileOutputId ?? 'speaker')
+      : lk.Hardware.instance.selectedAudioOutput?.deviceId;
 
   static Future<void> useInput(lk.MediaDevice d) async {
     final room = _room;
@@ -587,7 +729,34 @@ class Voice {
   }
 
   static Future<void> useOutput(lk.MediaDevice d) async {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      _selectedMobileOutputId = d.deviceId;
+      var ok = false;
+      try {
+        ok = await _audioChannel.invokeMethod<bool>('setAudioOutput', {'id': d.deviceId}) ?? false;
+      } catch (_) {}
+      if (!ok) {
+        try {
+          await rtc.Helper.setSpeakerphoneOn(d.deviceId == 'speaker');
+        } catch (_) {}
+      }
+      return;
+    }
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+      _selectedMobileOutputId = d.deviceId;
+      try {
+        await rtc.Helper.setSpeakerphoneOn(d.deviceId == 'speaker');
+      } catch (_) {}
+      return;
+    }
     final room = _room;
-    room == null ? await lk.Hardware.instance.selectAudioOutput(d) : await room.setAudioOutputDevice(d);
+    try {
+      room == null ? await lk.Hardware.instance.selectAudioOutput(d) : await room.setAudioOutputDevice(d);
+    } catch (_) {}
+    if (_meshActive) {
+      try {
+        await rtc.Helper.selectAudioOutput(d.deviceId);
+      } catch (_) {}
+    }
   }
 }

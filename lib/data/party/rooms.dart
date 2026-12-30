@@ -5,6 +5,7 @@ import 'package:pocketbase/pocketbase.dart';
 
 import '../account/account.dart';
 import 'chat_quote.dart';
+import 'realtime_hub.dart';
 
 class RoomMember {
   const RoomMember({
@@ -121,6 +122,8 @@ class Rooms {
   static final _messages = StreamController<RoomMessage>.broadcast();
 
   static final _unsubs = <UnsubscribeFunc>[];
+  static StreamSubscription<RealtimeEvent>? _wsSub;
+  static StreamSubscription<RealtimeEvent>? _presenceSub;
   static String? _uid;
   static String? _watching; // room id the live updates are for
   static Timer? _poll;
@@ -135,6 +138,7 @@ class Rooms {
   static bool acting = false;
 
   static void start() {
+    RealtimeHub.start();
     Account.user.addListener(_userChanged);
     _userChanged();
   }
@@ -146,12 +150,17 @@ class Rooms {
     _uid = id;
     _poll?.cancel();
     _msgPoll?.cancel();
+    _presenceSub?.cancel();
     _seenMsgs.clear();
     _setMine(null);
     public.value = const [];
     if (id == null) return;
+    RealtimeHub.start();
+    _presenceSub = RealtimeHub.on('presence:global').listen((e) {
+      if (e.event == 'presence:join' || e.event == 'presence:leave') _soon();
+    });
     refresh();
-    _poll = Timer.periodic(const Duration(seconds: 6), (_) => refresh());
+    _poll = Timer.periodic(const Duration(seconds: 15), (_) => refresh());
   }
 
   static Future<void> refresh() async {
@@ -166,6 +175,10 @@ class Rooms {
   static void _setMine(PartyRoom? room) {
     mine.value = room;
     if (room?.id == _watching) return;
+    final prev = _watching;
+    if (prev != null) RealtimeHub.leave('room:$prev');
+    _wsSub?.cancel();
+    _wsSub = null;
     for (final u in _unsubs) {
       u().catchError((Object _) {});
     }
@@ -175,8 +188,19 @@ class Rooms {
     _seenMsgs.clear();
     if (room == null) return;
     final id = room.id;
-    // Live polling fallback (guarantees cross-platform chat even without SSE)
-    _msgPoll = Timer.periodic(const Duration(milliseconds: 2500), (_) async {
+    final ch = 'room:$id';
+    RealtimeHub.ensure(ch);
+    _wsSub = RealtimeHub.on(ch).listen((e) {
+      if (e.event == 'room:message') {
+        final msg = RoomMessage.fromJson(e.payload);
+        if (msg.id.isNotEmpty && _seenMsgs.add(msg.id)) _messages.add(msg);
+      } else if (e.event == 'room:update') {
+        _soon();
+      }
+    });
+    // Fallback HTTP poll only if WebSocket is disconnected
+    _msgPoll = Timer.periodic(const Duration(seconds: 6), (_) async {
+      if (RealtimeHub.isChannelOpen(ch)) return;
       try {
         final list = await history(id);
         for (final m in list) {
@@ -184,18 +208,6 @@ class Rooms {
         }
       } catch (_) {}
     });
-    // who's in it, its settings, and its chat, live
-    _pb.collection('room_members').subscribe('*', (_) => _soon(), filter: 'room = "$id"').then(_unsubs.add, onError: (Object _) {});
-    _pb.collection('rooms').subscribe(id, (e) => e.action == 'delete' ? _setMine(null) : _soon()).then(_unsubs.add, onError: (Object _) {});
-    _pb
-        .collection('room_messages')
-        .subscribe('*', (e) {
-          if (e.action == 'create' && e.record != null) {
-            final msg = RoomMessage.fromRecord(e.record!);
-            if (_seenMsgs.add(msg.id)) _messages.add(msg);
-          }
-        }, filter: 'room = "$id"')
-        .then(_unsubs.add, onError: (Object _) {});
   }
 
   static void _soon() {

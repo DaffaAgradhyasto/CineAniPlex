@@ -181,13 +181,13 @@ class _AvatarPickerState extends State<_AvatarPicker> {
     }
   }
 
-  Future<void> _pickAndUploadAvatar() async {
+  Future<void> _pickAndUploadAvatar({bool gallery = true}) async {
     setState(() {
       _uploading = true;
       _uploadError = null;
     });
     try {
-      final picked = await pickLocalMedia(allowVideo: false);
+      final picked = await pickLocalMedia(allowVideo: false, gallery: gallery);
       if (picked == null) {
         if (mounted) setState(() => _uploading = false);
         return;
@@ -249,17 +249,36 @@ class _AvatarPickerState extends State<_AvatarPicker> {
               style: TextStyle(fontSize: 12.5, color: CineAniPlexColors.textDim),
             ),
             const SizedBox(height: 20),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.white,
-                foregroundColor: Colors.black,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-              ),
-              onPressed: _uploading ? null : _pickAndUploadAvatar,
-              icon: _uploading
-                  ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
-                  : const Icon(Icons.photo_library_rounded, size: 18),
-              label: Text(_uploading ? 'Uploading…' : 'Choose from gallery / files', style: const TextStyle(fontWeight: FontWeight.w800)),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: Colors.black,
+                      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+                    ),
+                    onPressed: _uploading ? null : () => _pickAndUploadAvatar(gallery: true),
+                    icon: _uploading
+                        ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
+                        : const Icon(Icons.photo_library_rounded, size: 18),
+                    label: Text(_uploading ? 'Uploading…' : 'Choose from Gallery', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800)),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: BorderSide(color: Colors.white.withValues(alpha: .22)),
+                      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+                    ),
+                    onPressed: _uploading ? null : () => _pickAndUploadAvatar(gallery: false),
+                    icon: const Icon(Icons.folder_open_rounded, size: 18),
+                    label: const Text('Choose from Files', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700)),
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 16),
             Row(

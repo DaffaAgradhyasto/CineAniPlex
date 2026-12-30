@@ -48,6 +48,7 @@ class _HomePageState extends State<HomePage> {
   final _heroKey = GlobalKey<HeroCarouselState>();
   final _feed = HomeFeed.instance;
   late Future<List<Media>> _hero = _loadHero();
+  List<Media>? _heroCache;
 
   // The hero is TMDB's while TMDB is on, else made from your first catalogs: asked again when
   // that changes in Settings > Addons.
@@ -59,7 +60,10 @@ class _HomePageState extends State<HomePage> {
             if (r.catalog.board && AddonHome.isAllowedOnHome(r.addon, r.catalog)) r.key,
         ].take(3).join(',');
   // (asked once more if TMDB became worth asking again while it was on its way: tmdb_reach.dart)
-  Future<List<Media>> _loadHero() => TmdbReach.again(() => Addons.tmdbOn ? _feed.hero() : AddonHome.hero());
+  Future<List<Media>> _loadHero() => TmdbReach.again(() => Addons.tmdbOn ? _feed.hero() : AddonHome.hero()).then((items) {
+    _heroCache = items;
+    return items;
+  });
 
   /// What Home shows of your addons: TMDB on or off, which addons give rows and in what order, the
   /// rows and cards each gives (its catalogs turned off left out) and their names, and where the
@@ -508,6 +512,7 @@ class _HomePageState extends State<HomePage> {
                 else
                 FutureBuilder<List<Media>>(
                   future: _hero,
+                  initialData: _heroCache,
                   builder: (context, snap) {
                     _heroFailed = snap.hasError;
                     if (snap.hasError) {
@@ -569,6 +574,7 @@ class _HomePageState extends State<HomePage> {
                       const ValueKey('tmdb/because'),
                       _BecauseRow(
                         hero: _hero,
+                        initialHero: _heroCache,
                         feed: _feed,
                         posterWidth: posterW,
                         shape: shapes.next(CardShape.poster),
@@ -704,7 +710,7 @@ class _Footer extends StatelessWidget {
           builder: (context, hovered, _) => Padding(
             padding: const EdgeInsets.fromLTRB(0, 6, 16, 6),
             child: Text(
-              'Discord',
+              'Telegram',
               style: TextStyle(
                 fontSize: 12,
                 color: hovered ? CineAniPlexColors.text : CineAniPlexColors.textFaint,
@@ -727,6 +733,7 @@ class _Footer extends StatelessWidget {
 class _BecauseRow extends StatefulWidget {
   const _BecauseRow({
     required this.hero,
+    this.initialHero,
     required this.feed,
     required this.posterWidth,
     required this.shape,
@@ -736,6 +743,7 @@ class _BecauseRow extends StatefulWidget {
     required this.standIns,
   });
   final Future<List<Media>> hero;
+  final List<Media>? initialHero;
   final HomeFeed feed;
   final double posterWidth;
 
@@ -750,15 +758,21 @@ class _BecauseRow extends StatefulWidget {
   State<_BecauseRow> createState() => _BecauseRowState();
 }
 
-class _BecauseRowState extends State<_BecauseRow> {
+class _BecauseRowState extends State<_BecauseRow> with AutomaticKeepAliveClientMixin {
   String? _pickedKey; // chosen in the menu; otherwise the default seed
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<List<WatchEntry>>(
-    valueListenable: WatchProgress.entries,
-    builder: (context, entries, _) => FutureBuilder<List<Media>>(
-      future: widget.hero,
-      builder: (context, snap) {
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return ValueListenableBuilder<List<WatchEntry>>(
+      valueListenable: WatchProgress.entries,
+      builder: (context, entries, _) => FutureBuilder<List<Media>>(
+        future: widget.hero,
+        initialData: widget.initialHero,
+        builder: (context, snap) {
         final watching = [for (final e in entries) if (e.inContinue && !e.media.anime && !e.media.isAddon) e.media];
         final keys = {for (final m in watching) m.key};
         final trending = [for (final m in snap.data ?? const <Media>[]) if (!keys.contains(m.key)) m].take(8).toList();
@@ -787,8 +801,9 @@ class _BecauseRowState extends State<_BecauseRow> {
               : PosterCard(media: m, heroTag: 'home/because/${seed.key}/${m.key}', named: widget.names),
         );
       },
-    ),
-  );
+      ),
+    );
+  }
 }
 
 /// "If you like [Title ▾]": the title opens a menu of what you're watching and what's trending.

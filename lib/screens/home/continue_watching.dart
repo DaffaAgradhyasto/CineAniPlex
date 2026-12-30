@@ -47,8 +47,11 @@ class ContinueWatchingRow extends StatefulWidget {
   State<ContinueWatchingRow> createState() => _ContinueWatchingRowState();
 }
 
-class _ContinueWatchingRowState extends State<ContinueWatchingRow> {
+class _ContinueWatchingRowState extends State<ContinueWatchingRow> with AutomaticKeepAliveClientMixin {
   final _scroll = ScrollController();
+
+  @override
+  bool get wantKeepAlive => true;
 
   /// The episode each Up next card showed last: a card whose episode was just marked watched
   /// keeps its place (and the ring) while the one after it is found.
@@ -79,13 +82,16 @@ class _ContinueWatchingRowState extends State<ContinueWatchingRow> {
   }
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<List<WatchEntry>>(
-    valueListenable: WatchProgress.entries,
-    builder: (context, all, _) => ValueListenableBuilder<int>(
-      valueListenable: UpNext.answered,
-      builder: (context, _, _) => _row(context, all),
-    ),
-  );
+  Widget build(BuildContext context) {
+    super.build(context);
+    return ValueListenableBuilder<List<WatchEntry>>(
+      valueListenable: WatchProgress.entries,
+      builder: (context, all, _) => ValueListenableBuilder<int>(
+        valueListenable: UpNext.answered,
+        builder: (context, _, _) => _row(context, all),
+      ),
+    );
+  }
 
   Widget _row(BuildContext context, List<WatchEntry> all) {
     final entries = <({WatchEntry entry, PlayerEpisode? next})>[];
