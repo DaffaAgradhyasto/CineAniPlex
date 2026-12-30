@@ -152,17 +152,18 @@ class RealtimeHub {
     if (conn.disposed || token == null || token.isEmpty) return;
     final uri = _wsUri(conn.channel, token);
     try {
-      final ws = kIsWeb
-          ? await () async {
-              final ch = WebSocketChannel.connect(uri);
-              await ch.ready.timeout(const Duration(seconds: 12));
-              return ch;
-            }()
-          : await withResilientHttp(() async {
-              final ch = WebSocketChannel.connect(uri);
-              await ch.ready.timeout(const Duration(seconds: 12));
-              return ch;
-            });
+      final WebSocketChannel ws;
+      if (kIsWeb) {
+        final ch = WebSocketChannel.connect(uri);
+        await ch.ready.timeout(const Duration(seconds: 12));
+        ws = ch;
+      } else {
+        ws = await withResilientHttp(() async {
+          final ch = WebSocketChannel.connect(uri);
+          await ch.ready.timeout(const Duration(seconds: 12));
+          return ch;
+        });
+      }
       if (conn.disposed) {
         try {
           await ws.sink.close();
