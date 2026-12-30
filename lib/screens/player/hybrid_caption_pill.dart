@@ -316,7 +316,7 @@ class _HybridCaptionSheetBodyState extends State<_HybridCaptionSheetBody> {
                 const SizedBox(height: 14),
                 Row(
                   children: [
-                    const Icon(Icons.translate_rounded, color: CineAniPlexColors.accent, size: 22),
+                    Icon(Icons.translate_rounded, color: CineAniPlexColors.accent, size: 22),
                     const SizedBox(width: 10),
                     const Expanded(
                       child: Text(
@@ -421,7 +421,7 @@ class _HybridCaptionSheetBodyState extends State<_HybridCaptionSheetBody> {
                           ),
                         ),
                         trailing: selected
-                            ? const Icon(Icons.check_rounded, color: CineAniPlexColors.accent, size: 18)
+                            ? Icon(Icons.check_rounded, color: CineAniPlexColors.accent, size: 18)
                             : null,
                         onTap: () {
                           c.setLanguages(target: lang.code);
