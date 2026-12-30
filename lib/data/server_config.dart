@@ -57,6 +57,33 @@ abstract final class ServerRouter {
     }
   }
 
+  static Future<T> runWithFailover<T>(
+    Future<T> Function(String baseUrl) action, {
+    int? Function(T result)? statusOf,
+  }) async {
+    final servers = ordered;
+    Object? lastErr;
+    for (var i = 0; i < servers.length; i++) {
+      final base = servers[i];
+      try {
+        final res = await action(base);
+        final code = statusOf?.call(res);
+        if (code != null && (code == 429 || code == 502 || code == 503 || code == 504)) {
+          reportFailure(base, statusCode: code);
+          if (i < servers.length - 1) continue;
+        } else if (code == null || (code >= 200 && code < 500)) {
+          reportSuccess(base);
+        }
+        return res;
+      } catch (e) {
+        lastErr = e;
+        reportFailure(base);
+        if (i == servers.length - 1) rethrow;
+      }
+    }
+    throw lastErr ?? StateError('No account server reachable');
+  }
+
   static void _notify() {
     final cur = active;
     if (cur == _lastActive) return;

@@ -163,13 +163,16 @@ class Account {
   static Future<bool> exchangeGoogleCode(String code) async {
     final client = resilientClient();
     try {
-      final res = await client
-          .post(
-            Uri.parse('$accountServer/api/auth/google/exchange'),
-            headers: {'Content-Type': 'application/json'},
-            body: json.encode({'code': code}),
-          )
-          .timeout(const Duration(seconds: 15));
+      final res = await ServerRouter.runWithFailover(
+        (base) => client
+            .post(
+              Uri.parse('$base/api/auth/google/exchange'),
+              headers: {'Content-Type': 'application/json'},
+              body: json.encode({'code': code}),
+            )
+            .timeout(const Duration(seconds: 15)),
+        statusOf: (r) => r.statusCode,
+      );
       if (res.statusCode != 200) return false;
       final j = json.decode(res.body) as Map<String, dynamic>;
       final token = j['token'] as String?;
@@ -189,9 +192,12 @@ class Account {
   static Future<bool> pollGoogleTv(String session) async {
     final client = resilientClient();
     try {
-      final res = await client
-          .get(Uri.parse('$accountServer/api/auth/google/poll?session=${Uri.encodeComponent(session)}'))
-          .timeout(const Duration(seconds: 10));
+      final res = await ServerRouter.runWithFailover(
+        (base) => client
+            .get(Uri.parse('$base/api/auth/google/poll?session=${Uri.encodeComponent(session)}'))
+            .timeout(const Duration(seconds: 10)),
+        statusOf: (r) => r.statusCode,
+      );
       if (res.statusCode != 200) return false;
       final j = json.decode(res.body) as Map<String, dynamic>;
       if (j['status'] != 'done') return false;

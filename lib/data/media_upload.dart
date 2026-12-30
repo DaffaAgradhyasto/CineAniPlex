@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import 'account/account.dart';
 import 'net.dart';
+import 'server_config.dart';
 
 const _filesChannel = MethodChannel('cineaniplex/files');
 
@@ -109,17 +110,20 @@ Future<String> uploadLocalMediaFile(String rawPath, {bool allowVideo = true}) as
   for (var attempt = 0; attempt < 2; attempt++) {
     final client = resilientClient();
     try {
-      final res = await client
-          .post(
-            Uri.parse('$accountServer/api/media/upload'),
-            headers: {
-              'Authorization': 'Bearer $token',
-              'Content-Type': mime,
-              'X-File-Name': fname,
-            },
-            body: bytes,
-          )
-          .timeout(const Duration(seconds: 60));
+      final res = await ServerRouter.runWithFailover(
+        (base) => client
+            .post(
+              Uri.parse('$base/api/media/upload'),
+              headers: {
+                'Authorization': 'Bearer $token',
+                'Content-Type': mime,
+                'X-File-Name': fname,
+              },
+              body: bytes,
+            )
+            .timeout(const Duration(seconds: 60)),
+        statusOf: (r) => r.statusCode,
+      );
       final data = jsonDecode(res.body) as Map<String, dynamic>;
       if (res.statusCode == 200 && data['ok'] == true && data['url'] is String) {
         return data['url'] as String;
