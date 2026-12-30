@@ -353,11 +353,36 @@ android {
         }
     }
 
+    val keystorePropsFile = rootProject.file("key.properties")
+    val keystoreProps = java.util.Properties()
+    val hasReleaseKeystore = keystorePropsFile.exists()
+    if (hasReleaseKeystore) {
+        java.io.FileInputStream(keystorePropsFile).use { keystoreProps.load(it) }
+    }
+
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                val sf = keystoreProps.getProperty("storeFile")
+                if (!sf.isNullOrBlank()) storeFile = file(sf)
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Permanent CineAniPlex / Xarion keystore (v1+v2+v3) so updates never lose user data
+            signingConfig = if (hasReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }

@@ -124,6 +124,8 @@ class Rooms {
   static String? _uid;
   static String? _watching; // room id the live updates are for
   static Timer? _poll;
+  static Timer? _msgPoll;
+  static final _seenMsgs = <String>{};
   static Timer? _debounce;
 
   static PocketBase get _pb => Account.pb;
@@ -143,11 +145,13 @@ class Rooms {
     if (id == _uid) return;
     _uid = id;
     _poll?.cancel();
+    _msgPoll?.cancel();
+    _seenMsgs.clear();
     _setMine(null);
     public.value = const [];
     if (id == null) return;
     refresh();
-    _poll = Timer.periodic(const Duration(seconds: 15), (_) => refresh());
+    _poll = Timer.periodic(const Duration(seconds: 6), (_) => refresh());
   }
 
   static Future<void> refresh() async {
@@ -167,15 +171,29 @@ class Rooms {
     }
     _unsubs.clear();
     _watching = room?.id;
+    _msgPoll?.cancel();
+    _seenMsgs.clear();
     if (room == null) return;
     final id = room.id;
+    // Live polling fallback (guarantees cross-platform chat even without SSE)
+    _msgPoll = Timer.periodic(const Duration(milliseconds: 2500), (_) async {
+      try {
+        final list = await history(id);
+        for (final m in list) {
+          if (_seenMsgs.add(m.id)) _messages.add(m);
+        }
+      } catch (_) {}
+    });
     // who's in it, its settings, and its chat, live
     _pb.collection('room_members').subscribe('*', (_) => _soon(), filter: 'room = "$id"').then(_unsubs.add, onError: (Object _) {});
     _pb.collection('rooms').subscribe(id, (e) => e.action == 'delete' ? _setMine(null) : _soon()).then(_unsubs.add, onError: (Object _) {});
     _pb
         .collection('room_messages')
         .subscribe('*', (e) {
-          if (e.action == 'create' && e.record != null) _messages.add(RoomMessage.fromRecord(e.record!));
+          if (e.action == 'create' && e.record != null) {
+            final msg = RoomMessage.fromRecord(e.record!);
+            if (_seenMsgs.add(msg.id)) _messages.add(msg);
+          }
         }, filter: 'room = "$id"')
         .then(_unsubs.add, onError: (Object _) {});
   }
@@ -198,9 +216,15 @@ class Rooms {
     return room;
   }
 
-  /// Makes a room and puts you in it (you leave the one you're in).
-  static Future<PartyRoom?> create({required String name, String topic = '', bool private = false, int limit = 6}) =>
-      _room('create', {'name': name, 'topic': topic, 'visibility': private ? 'private' : 'public', 'limit': limit});
+  /// Makes a room and puts you in it (you leave the one you're in). Optional custom [code] (4-12 chars).
+  static Future<PartyRoom?> create({required String name, String topic = '', bool private = false, int limit = 6, String? code}) =>
+      _room('create', {
+        'name': name,
+        'topic': topic,
+        'visibility': private ? 'private' : 'public',
+        'limit': limit,
+        if (code != null && code.trim().isNotEmpty) 'code': code.trim().toUpperCase(),
+      });
 
   static Future<PartyRoom?> join(String roomId) => _room('join', {'room': roomId});
   static Future<PartyRoom?> joinCode(String code) => _room('join', {'code': code.trim().toUpperCase()});

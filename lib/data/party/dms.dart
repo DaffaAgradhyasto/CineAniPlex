@@ -127,8 +127,22 @@ class Dms {
         threads.value = [for (final th in threads.value) (th.last?.expired ?? false) ? th.copyWith(clearLast: true, unread: 0) : th];
         _updateBadge();
       }
+      // Poll live DMs every 4 seconds (fallback when SSE isn't connected)
+      if (t.tick % 2 == 0) {
+        unawaited(refresh());
+        final p = openWith;
+        if (p != null) {
+          unawaited(history(p).then((list) {
+            for (final m in list.reversed) {
+              if (_polledIds.add(m.id)) _events.add(('create', m));
+            }
+          }).catchError((Object _) {}));
+        }
+      }
     });
   }
+
+  static final _polledIds = <String>{};
 
   static void _updateBadge() =>
       badge.value = threads.value.fold<int>(0, (n, t) => n + t.unread) + Friends.lists.value.incoming.length + Lounges.replies.value;

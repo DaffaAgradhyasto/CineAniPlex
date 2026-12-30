@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener, EditableText, FocusManager;
-import 'package:flutter_webrtc/flutter_webrtc.dart' show Helper;
+import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart' as lk;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -70,6 +70,13 @@ class Voice {
   static bool get _sending => canTalk && !noMic.value && !deafened.value && (pushToTalk.value ? talking.value : micOn.value);
 
   static Future<void> _applyMic() async {
+    if (_meshActive) {
+      for (final t in _localStream?.getAudioTracks() ?? const <rtc.MediaStreamTrack>[]) {
+        t.enabled = _sending;
+      }
+      _refresh();
+      return;
+    }
     if (!noMic.value) await _room?.localParticipant?.setMicrophoneEnabled(_sending);
     _refresh();
   }
@@ -82,6 +89,19 @@ class Voice {
   /// says is read a few times a second.
   static Timer? _lgTimer;
   static bool get _lg => _lgTimer != null;
+
+  // Free Forever P2P WebRTC audio mesh state (used when Worker returns mode == 'webrtc')
+  static bool _meshActive = false;
+  static Timer? _meshTimer;
+  static int _meshSince = 0;
+  static String? _myPeerId;
+  static rtc.MediaStream? _localStream;
+  static List<Map<String, dynamic>> _iceServers = const [
+    {'urls': 'stun:stun.l.google.com:19302'},
+    {'urls': 'stun:stun1.l.google.com:19302'},
+  ];
+  static final _peers = <String, rtc.RTCPeerConnection>{};
+  static final _remoteTracks = <String, rtc.MediaStreamTrack>{};
 
   static bool get canTalk => _room?.localParticipant?.permissions.canPublish ?? true;
 
@@ -168,6 +188,10 @@ class Voice {
     state.value = VoiceState.connecting;
     try {
       final j = await Account.pb.send('/api/cineaniplex/rooms/voice', method: 'POST') as Map<String, dynamic>;
+      if (j['mode'] == 'webrtc' || j['url'] == null || '${j['url']}'.isEmpty) {
+        await _joinWebRtcMesh(r.id, j);
+        return;
+      }
       if (LgVoice.available) return await _joinLg(r.id, j['url'] as String, j['token'] as String);
       final room = lk.Room(
         roomOptions: lk.RoomOptions(adaptiveStream: false, dynacast: false, defaultAudioCaptureOptions: _capture, defaultAudioPublishOptions: _publish),
@@ -267,10 +291,168 @@ class Voice {
 
   static Future<void> _ended() => _cleanup();
 
+  /// Free forever P2P WebRTC audio mesh signaled through Cloudflare Worker + D1.
+  static Future<void> _joinWebRtcMesh(String roomId, Map<String, dynamic> info) async {
+    _meshActive = true;
+    _roomId = roomId;
+    _myPeerId = '${info['peerId'] ?? Account.user.value?.id ?? ''}';
+    _meshSince = 0;
+    final rawIce = info['iceServers'];
+    if (rawIce is List && rawIce.isNotEmpty) {
+      _iceServers = rawIce.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+    }
+    noMic.value = false;
+    try {
+      _localStream = await rtc.navigator.mediaDevices.getUserMedia({
+        'audio': {
+          'echoCancellation': echoCancellation.value,
+          'noiseSuppression': noiseSuppression.value,
+          'autoGainControl': autoGain.value,
+        },
+        'video': false,
+      });
+      for (final t in _localStream!.getAudioTracks()) {
+        t.enabled = _sending;
+      }
+    } catch (_) {
+      noMic.value = true;
+      micOn.value = false;
+    }
+
+    state.value = VoiceState.on;
+    final existingPeers = ((info['peers'] as List?) ?? const []).map((e) => '$e').where((id) => id.isNotEmpty && id != _myPeerId).toList();
+    for (final pid in existingPeers) {
+      await _ensurePeer(pid, makeOffer: true);
+    }
+    _refresh();
+    _meshTimer?.cancel();
+    _meshTimer = Timer.periodic(const Duration(milliseconds: 1200), (_) => unawaited(_pollMeshSignals()));
+    unawaited(VoiceBackground.start());
+  }
+
+  static Future<rtc.RTCPeerConnection> _ensurePeer(String peerId, {required bool makeOffer}) async {
+    final existing = _peers[peerId];
+    if (existing != null) return existing;
+    final pc = await rtc.createPeerConnection({'iceServers': _iceServers, 'sdpSemantics': 'unified-plan'});
+    _peers[peerId] = pc;
+    final local = _localStream;
+    if (local != null) {
+      for (final t in local.getAudioTracks()) {
+        await pc.addTrack(t, local);
+      }
+    }
+    pc.onIceCandidate = (c) {
+      if (c.candidate == null || _roomId == null) return;
+      unawaited(Account.pb.send('/api/cineaniplex/rooms/voice/signal', method: 'POST', body: {
+        'roomId': _roomId,
+        'to': peerId,
+        'kind': 'ice',
+        'payload': {'candidate': c.candidate, 'sdpMid': c.sdpMid, 'sdpMLineIndex': c.sdpMLineIndex},
+      }).catchError((Object _) => null));
+    };
+    pc.onTrack = (e) {
+      if (e.track.kind == 'audio') {
+        _remoteTracks[peerId] = e.track;
+        e.track.enabled = !deafened.value;
+        final v = volumes[peerId];
+        if (v != null && !kIsWeb) unawaited(rtc.Helper.setVolume(v, e.track));
+        _refresh();
+      }
+    };
+    pc.onConnectionState = (s) {
+      if (s == rtc.RTCPeerConnectionState.RTCPeerConnectionStateFailed || s == rtc.RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
+        _remoteTracks.remove(peerId);
+        _peers.remove(peerId)?.close().catchError((Object _) {});
+        _refresh();
+      }
+    };
+    if (makeOffer && _roomId != null) {
+      final offer = await pc.createOffer({'offerToReceiveAudio': true, 'offerToReceiveVideo': false});
+      await pc.setLocalDescription(offer);
+      await Account.pb.send('/api/cineaniplex/rooms/voice/signal', method: 'POST', body: {
+        'roomId': _roomId,
+        'to': peerId,
+        'kind': 'offer',
+        'payload': {'sdp': offer.sdp, 'type': offer.type},
+      });
+    }
+    return pc;
+  }
+
+  static bool _pollingMesh = false;
+  static Future<void> _pollMeshSignals() async {
+    final rid = _roomId;
+    if (!_meshActive || rid == null || _pollingMesh) return;
+    _pollingMesh = true;
+    try {
+      final j = await Account.pb.send('/api/cineaniplex/rooms/voice/signal', query: {'room': rid, 'since': '$_meshSince'}) as Map<String, dynamic>;
+      final signals = ((j['signals'] as List?) ?? const []).cast<Map<String, dynamic>>();
+      for (final s in signals) {
+        final ts = (s['createdAt'] as num?)?.toInt() ?? 0;
+        if (ts > _meshSince) _meshSince = ts;
+        final from = '${s['from'] ?? ''}';
+        final kind = '${s['kind'] ?? ''}';
+        final payload = s['payload'];
+        if (from.isEmpty || from == _myPeerId || payload is! Map) continue;
+        if (kind == 'offer') {
+          final pc = await _ensurePeer(from, makeOffer: false);
+          await pc.setRemoteDescription(rtc.RTCSessionDescription('${payload['sdp']}', '${payload['type']}'));
+          final ans = await pc.createAnswer({'offerToReceiveAudio': true, 'offerToReceiveVideo': false});
+          await pc.setLocalDescription(ans);
+          await Account.pb.send('/api/cineaniplex/rooms/voice/signal', method: 'POST', body: {
+            'roomId': rid,
+            'to': from,
+            'kind': 'answer',
+            'payload': {'sdp': ans.sdp, 'type': ans.type},
+          });
+        } else if (kind == 'answer') {
+          final pc = _peers[from];
+          if (pc != null) {
+            await pc.setRemoteDescription(rtc.RTCSessionDescription('${payload['sdp']}', '${payload['type']}'));
+          }
+        } else if (kind == 'ice') {
+          final pc = await _ensurePeer(from, makeOffer: false);
+          await pc.addCandidate(rtc.RTCIceCandidate(
+            payload['candidate'] as String?,
+            payload['sdpMid'] as String?,
+            (payload['sdpMLineIndex'] as num?)?.toInt(),
+          ));
+        }
+      }
+      final peers = ((j['peers'] as List?) ?? const []).map((e) => '$e').toSet();
+      final gone = _peers.keys.where((k) => !peers.contains(k)).toList();
+      for (final g in gone) {
+        _remoteTracks.remove(g);
+        await _peers.remove(g)?.close().catchError((Object _) {});
+      }
+      _refresh();
+    } catch (_) {
+      // retry next tick
+    } finally {
+      _pollingMesh = false;
+    }
+  }
+
   static Future<void> _cleanup() async {
     final room = _room, events = _events;
     _lgTimer?.cancel();
     _lgTimer = null;
+    _meshTimer?.cancel();
+    _meshTimer = null;
+    _meshActive = false;
+    for (final pc in _peers.values) {
+      unawaited(pc.close().catchError((Object _) {}));
+    }
+    _peers.clear();
+    _remoteTracks.clear();
+    final ls = _localStream;
+    _localStream = null;
+    if (ls != null) {
+      for (final t in ls.getTracks()) {
+        unawaited(t.stop().catchError((Object _) {}));
+      }
+      unawaited(ls.dispose().catchError((Object _) {}));
+    }
     _room = null;
     _events = null;
     _roomId = null;
@@ -311,6 +493,14 @@ class Voice {
     deafened.value = !deafened.value;
     if (deafened.value) micOn.value = false;
     if (_lg) return LgVoice.setDeafened(deafened.value);
+    if (_meshActive) {
+      for (final t in _remoteTracks.values) {
+        t.enabled = !deafened.value;
+      }
+      if (!deafened.value && !noMic.value) micOn.value = true;
+      await _applyMic();
+      return;
+    }
     final room = _room;
     if (room == null) return;
     for (final p in room.remoteParticipants.values) {
@@ -327,6 +517,11 @@ class Voice {
   static Future<void> setVolume(String user, double volume) async {
     volumes[user] = volume;
     if (_lg) return LgVoice.setVolume(user, volume);
+    if (_meshActive) {
+      final t = _remoteTracks[user];
+      if (t != null && !kIsWeb) await rtc.Helper.setVolume(volume, t);
+      return;
+    }
     final p = _room?.remoteParticipants[user];
     if (p == null) return;
     for (final pub in p.audioTrackPublications) {
@@ -342,11 +537,19 @@ class Voice {
     }
     await t.enable();
     final v = volumes[user];
-    if (v != null && !kIsWeb) await Helper.setVolume(v, t.mediaStreamTrack);
+    if (v != null && !kIsWeb) await rtc.Helper.setVolume(v, t.mediaStreamTrack);
   }
 
   static void _refresh() {
     if (_lg) return _lgRefresh();
+    if (_meshActive) {
+      final myId = _myPeerId ?? Account.user.value?.id ?? '';
+      inCall.value = {
+        if (myId.isNotEmpty) myId: _sending,
+        for (final p in _peers.keys) p: true,
+      };
+      return;
+    }
     final room = _room;
     if (room == null) {
       inCall.value = const {};

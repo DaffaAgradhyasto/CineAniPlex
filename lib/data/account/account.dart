@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:pocketbase/pocketbase.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../app_settings.dart';
 import '../net.dart';
 import '../server_config.dart';
+import 'roles.dart';
 
 // The account server's address is this build's own and is not in the repository:
 // see server_config.example.dart.
@@ -31,6 +33,11 @@ class AccountUser {
     this.termsAt,
     this.created,
     this.partyBanned = false,
+    this.primaryRole = 'member',
+    this.roles = const [],
+    this.premiumUntil = 0,
+    this.ageOverrideDays = 0,
+    this.permissions = const {},
   });
   final String id;
   final String email;
@@ -50,6 +57,26 @@ class AccountUser {
   final DateTime? termsAt; // Party rules accepted
   final DateTime? created;
   final bool partyBanned; // removed from Party by an admin
+
+  // 110-Role RBAC & Developer Control
+  final String primaryRole;
+  final List<String> roles;
+  final int premiumUntil;
+  final int ageOverrideDays;
+  final Map<String, dynamic> permissions;
+
+  bool get isDeveloper =>
+      permissions['all_access'] == true ||
+      primaryRole == 'developer' ||
+      CineRoles.isDeveloperIdentity(email, username);
+
+  bool can(String perm) => isDeveloper || permissions[perm] == true;
+
+  bool get canBypassPartyAge => can('bypass_party_age');
+  bool get canManageUsers => can('manage_users') || can('manage_roles');
+  bool get canManageUpdates => can('manage_updates');
+  bool get hasPremium => isDeveloper || can('premium_features') || premiumUntil > DateTime.now().millisecondsSinceEpoch;
+  RoleDef? get primaryRoleDef => CineRoles.byId(primaryRole);
 }
 
 /// Sign-up, sign-in and sign-out. The session is kept on the device; the profile (display
@@ -62,6 +89,8 @@ class Account {
   static Timer? _heartbeatTimer;
   static const _key = 'cineaniplex.auth';
   static const _deviceIdKey = 'device.install_id';
+  static const _deepLink = MethodChannel('cineaniplex/deep_link');
+  static bool _deepLinkBound = false;
   static bool _pulling = false;
   static Timer? _pushTimer;
 
@@ -89,6 +118,77 @@ class Account {
           if (e is ClientException && (e.statusCode == 401 || e.statusCode == 403 || e.statusCode == 404)) pb.authStore.clear();
         }),
       );
+    }
+    _bindDeepLinks();
+  }
+
+  /// Listens for `cineaniplex://auth?code=...` deep links returned from Google OAuth on mobile.
+  static void _bindDeepLinks() {
+    if (_deepLinkBound || kIsWeb) return;
+    _deepLinkBound = true;
+    _deepLink.setMethodCallHandler((call) async {
+      if (call.method == 'onLink' && call.arguments is String) {
+        await _handleAuthDeepLink(call.arguments as String);
+      }
+    });
+    unawaited(
+      _deepLink.invokeMethod<String>('getInitialLink').then((link) {
+        if (link != null && link.isNotEmpty) unawaited(_handleAuthDeepLink(link));
+      }).catchError((Object _) {}),
+    );
+  }
+
+  static Future<void> _handleAuthDeepLink(String raw) async {
+    final uri = Uri.tryParse(raw);
+    if (uri == null || uri.scheme.toLowerCase() != 'cineaniplex') return;
+    if (uri.host.toLowerCase() == 'auth') {
+      final code = uri.queryParameters['code'] ?? '';
+      if (code.isNotEmpty) {
+        await exchangeGoogleCode(code);
+      }
+    }
+  }
+
+  /// Exchanges a short-lived Google OAuth handoff code from the Worker for a JWT + user record.
+  static Future<bool> exchangeGoogleCode(String code) async {
+    try {
+      final res = await netClient
+          .post(
+            Uri.parse('$accountServer/api/auth/google/exchange'),
+            headers: {'Content-Type': 'application/json'},
+            body: json.encode({'code': code}),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode != 200) return false;
+      final j = json.decode(res.body) as Map<String, dynamic>;
+      final token = j['token'] as String?;
+      final rec = j['record'];
+      if (token == null || token.isEmpty || rec is! Map) return false;
+      pb.authStore.save(token, RecordModel.fromJson(Map<String, dynamic>.from(rec)));
+      _fromStore();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Polls a TV QR Google OAuth session until signed in.
+  static Future<bool> pollGoogleTv(String session) async {
+    try {
+      final res = await netClient
+          .get(Uri.parse('$accountServer/api/auth/google/poll?session=${Uri.encodeComponent(session)}'))
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode != 200) return false;
+      final j = json.decode(res.body) as Map<String, dynamic>;
+      if (j['status'] != 'done') return false;
+      final token = j['token'] as String?;
+      final rec = j['record'];
+      if (token == null || token.isEmpty || rec is! Map) return false;
+      pb.authStore.save(token, RecordModel.fromJson(Map<String, dynamic>.from(rec)));
+      _fromStore();
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -119,6 +219,8 @@ class Account {
       user.value = null;
       return;
     }
+    final rawRoles = r.data['roles'];
+    final rawPerms = r.data['permissions'];
     user.value = AccountUser(
       id: r.id,
       email: r.getStringValue('email'),
@@ -136,6 +238,11 @@ class Account {
       termsAt: DateTime.tryParse(r.getStringValue('termsAt')),
       created: DateTime.tryParse(r.getStringValue('created')),
       partyBanned: r.getBoolValue('partyBanned'),
+      primaryRole: r.getStringValue('primaryRole').isEmpty ? 'member' : r.getStringValue('primaryRole'),
+      roles: rawRoles is List ? rawRoles.map((e) => '$e').toList() : const [],
+      premiumUntil: r.getIntValue('premiumUntil'),
+      ageOverrideDays: r.getIntValue('ageOverrideDays'),
+      permissions: rawPerms is Map ? Map<String, dynamic>.from(rawPerms) : const {},
     );
     // the account's profile is the one shown in the app
     _pulling = true;
@@ -323,7 +430,7 @@ class Account {
               'deviceId': deviceId,
               'label': label,
               'platform': kIsWeb ? 'web' : defaultTargetPlatform.name,
-              'appVersion': '1.3.1',
+              'appVersion': '1.4.0',
             }),
           )
           .timeout(const Duration(seconds: 10));

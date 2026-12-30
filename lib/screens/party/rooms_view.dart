@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -232,32 +234,53 @@ class _CreateRoom extends StatefulWidget {
 class _CreateRoomState extends State<_CreateRoom> {
   final _name = TextEditingController();
   final _topic = TextEditingController();
+  final _code = TextEditingController();
   bool _private = false;
   int _limit = 6;
   bool _busy = false;
   String? _error;
 
+  void _randomizeCode() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    final rng = math.Random.secure();
+    _code.text = List.generate(8, (_) => chars[rng.nextInt(chars.length)]).join();
+    setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
     _name.addListener(() => setState(() {}));
+    _code.addListener(() => setState(() {}));
   }
 
   @override
   void dispose() {
     _name.dispose();
     _topic.dispose();
+    _code.dispose();
     super.dispose();
   }
 
   Future<void> _create() async {
+    final c = _code.text.trim().toUpperCase();
     if (_name.text.trim().isEmpty || _busy) return;
+    if (c.isNotEmpty && c.length < 4) {
+      setState(() => _error = 'Custom code must be 4–12 letters or numbers.');
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      await Rooms.create(name: _name.text.trim(), topic: _topic.text.trim(), private: _private, limit: _limit);
+      await Rooms.create(
+        name: _name.text.trim(),
+        topic: _topic.text.trim(),
+        private: _private,
+        limit: _limit,
+        code: c.isEmpty ? null : c,
+      );
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
       if (mounted) setState(() => _error = Account.describe(e));
@@ -279,6 +302,31 @@ class _CreateRoomState extends State<_CreateRoom> {
       PartyField(controller: _name, label: 'Name', hint: 'Movie night', maxLength: 40, autofocus: true, onSubmit: _create),
       const SizedBox(height: 12),
       PartyField(controller: _topic, label: 'Topic (optional)', hint: 'Dune, then Dune Part Two', maxLength: 120, onSubmit: _create),
+      const SizedBox(height: 12),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: PartyField(
+              controller: _code,
+              label: 'Invite code (optional, 4–12 chars)',
+              hint: 'Leave blank for random',
+              maxLength: 12,
+              onSubmit: _create,
+              formatters: [FilteringTextInputFormatter.allow(RegExp('[A-Za-z0-9]')), _Upper()],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: IconButton.filledTonal(
+              tooltip: 'Randomize code',
+              onPressed: _randomizeCode,
+              icon: const Icon(Icons.shuffle_rounded, size: 20),
+            ),
+          ),
+        ],
+      ),
       const SizedBox(height: 16),
       Row(
         children: [
@@ -406,7 +454,7 @@ class _JoinCodeState extends State<_JoinCode> {
   }
 
   Future<void> _join() async {
-    if (_code.text.trim().length < 8 || _busy) return;
+    if (_code.text.trim().length < 4 || _busy) return;
     setState(() => _busy = true);
     try {
       await Rooms.joinCode(_code.text);
@@ -421,18 +469,18 @@ class _JoinCodeState extends State<_JoinCode> {
   @override
   Widget build(BuildContext context) => PartySheet(
     title: 'Join with a code',
-    subtitle: 'Private rooms share an 8-character invite code.',
+    subtitle: 'Enter the 4–12 character custom or random invite code.',
     error: _error,
     action: 'Join room',
     busy: _busy,
-    enabled: _code.text.trim().length >= 8,
+    enabled: _code.text.trim().length >= 4,
     onAction: _join,
     children: [
       PartyField(
         controller: _code,
         label: 'Invite code',
         hint: 'ABCD2345',
-        maxLength: 8,
+        maxLength: 12,
         autofocus: true,
         onSubmit: _join,
         formatters: [FilteringTextInputFormatter.allow(RegExp('[A-Za-z0-9]')), _Upper()],

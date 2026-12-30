@@ -7,6 +7,7 @@ import 'package:pocketbase/pocketbase.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'account.dart';
+import '../profiles/profiles.dart' show Profiles;
 
 /// One kind of data the account keeps in step with this device.
 class SyncSource {
@@ -83,11 +84,14 @@ class AccountSync {
   static Map<String, Map<String, _Known>> _known = {};
   static final _ids = <String, String>{}; // "kind/key" -> record id
   static UnsubscribeFunc? _unsub;
+  static Timer? _deltaTimer;
+  static int _lastServerMs = 0;
   static final _timers = <String, Timer>{};
   static Future<void>? _merging;
   static SharedPreferences? _prefs;
 
   static RecordService get _col => Account.pb.collection('user_items');
+  static String get _profileId => Profiles.active.value ?? 'default';
 
   static Future<void> initialize(List<SyncSource> sources) async {
     _prefs = await SharedPreferences.getInstance();
@@ -133,6 +137,8 @@ class AccountSync {
   static void _stop() {
     _unsub?.call();
     _unsub = null;
+    _deltaTimer?.cancel();
+    _deltaTimer = null;
     for (final t in _timers.values) {
       t.cancel();
     }
@@ -145,7 +151,7 @@ class AccountSync {
 
   static Map<String, Map<String, _Known>> _loadKnown(String user) {
     try {
-      final raw = _prefs?.getString('sync.known.$user');
+      final raw = _prefs?.getString('sync.known.$user.$_profileId');
       if (raw == null) return {};
       return {
         for (final k in (json.decode(raw) as Map<String, dynamic>).entries)
@@ -160,10 +166,11 @@ class AccountSync {
   static void _saveKnown() {
     final user = _user;
     if (user == null) return;
+    final pid = _profileId;
     _saveKnownTimer?.cancel();
     _saveKnownTimer = Timer(const Duration(milliseconds: 500), () {
       _prefs?.setString(
-        'sync.known.$user',
+        'sync.known.$user.$pid',
         json.encode({for (final k in _known.entries) k.key: {for (final e in k.value.entries) e.key: e.value.toJson()}}),
       );
     });
@@ -176,13 +183,17 @@ class AccountSync {
     if (user == null) return;
     status.value = 'Syncing…';
     try {
-      final rows = await _col.getFullList(batch: 500);
+      final pid = _profileId;
+      final rows = await _col.getFullList(batch: 500, query: {'profile': pid});
       if (_user != user) return;
+      _lastServerMs = DateTime.now().millisecondsSinceEpoch;
       final remote = <String, Map<String, _Remote>>{};
       for (final r in rows) {
         final kind = r.getStringValue('kind'), key = r.getStringValue('key');
         _ids['$kind/$key'] = r.id;
-        (remote[kind] ??= {})[key] = _Remote.of(r);
+        final rem = _Remote.of(r);
+        if (rem.time > _lastServerMs) _lastServerMs = rem.time;
+        (remote[kind] ??= {})[key] = rem;
       }
 
       final ups = <(String, String, Map<String, dynamic>?, int)>[];
@@ -261,22 +272,51 @@ class AccountSync {
     _saveKnown();
   }
 
-  // ── live updates from other devices ──
+  // ── live updates from other devices (3s delta polling + SSE fallback) ──
 
   static Future<void> _subscribe() async {
+    _deltaTimer?.cancel();
+    _deltaTimer = Timer.periodic(const Duration(seconds: 3), (_) => unawaited(_pollDelta()));
     _unsub?.call();
-    _unsub = await _col.subscribe('*', (e) {
-      final r = e.record;
-      if (r == null || _user == null) return;
-      final kind = r.getStringValue('kind'), key = r.getStringValue('key');
-      if (!_sources.containsKey(kind)) return;
-      if (e.action == 'delete') {
-        _ids.remove('$kind/$key');
-        return;
+    try {
+      _unsub = await _col.subscribe('*', (e) {
+        final r = e.record;
+        if (r == null || _user == null) return;
+        final kind = r.getStringValue('kind'), key = r.getStringValue('key');
+        if (!_sources.containsKey(kind)) return;
+        if (e.action == 'delete') {
+          _ids.remove('$kind/$key');
+          return;
+        }
+        _ids['$kind/$key'] = r.id;
+        _onRemote(kind, key, _Remote.of(r));
+      });
+    } catch (_) {
+      // Delta polling keeps real-time sync active across TV, phone, and desktop.
+    }
+  }
+
+  static bool _pollingDelta = false;
+  static Future<void> _pollDelta() async {
+    if (_paused || _user == null || _pollingDelta || _merging != null) return;
+    _pollingDelta = true;
+    try {
+      final pid = _profileId;
+      final since = _lastServerMs > 5000 ? _lastServerMs - 5000 : 0;
+      final res = await _col.getList(perPage: 200, query: {'profile': pid, 'since': '$since'});
+      for (final r in res.items) {
+        final kind = r.getStringValue('kind'), key = r.getStringValue('key');
+        if (!_sources.containsKey(kind)) continue;
+        _ids['$kind/$key'] = r.id;
+        final rem = _Remote.of(r);
+        if (rem.time > _lastServerMs) _lastServerMs = rem.time;
+        _onRemote(kind, key, rem);
       }
-      _ids['$kind/$key'] = r.id;
-      _onRemote(kind, key, _Remote.of(r));
-    });
+    } catch (_) {
+      // Transient offline; next tick retries silently.
+    } finally {
+      _pollingDelta = false;
+    }
   }
 
   /// The account says an item changed: another device's change, or this one's own coming back.
@@ -365,8 +405,10 @@ class AccountSync {
   static Future<void> _pushMany(List<(String, String, Map<String, dynamic>?, int)> ups) async {
     final user = _user;
     if (user == null || ups.isEmpty) return;
+    final pid = _profileId;
     Map<String, dynamic> body(String kind, String key, Map<String, dynamic>? data, int t) => {
       'user': user,
+      'profile': pid,
       'kind': kind,
       'key': key,
       'data': data ?? const {},
@@ -458,16 +500,21 @@ class AccountSync {
     final send = debugSend;
     if (send != null) return send(kind, key, body);
     final id = _ids['$kind/$key'];
+    final pid = _profileId;
     try {
-      final rec = id != null ? await _col.update(id, body: body) : await _col.create(body: body);
+      final rec = id != null
+          ? await _col.update(id, body: body, query: {'profile': pid})
+          : await _col.create(body: body, query: {'profile': pid});
       _ids['$kind/$key'] = rec.id;
     } on ClientException catch (e) {
       if (_offline(e)) rethrow;
       // already there (made elsewhere) or gone: find the row by its key and update it
       final existing = await _col
-          .getFirstListItem(Account.pb.filter('kind = {:k} && key = {:key}', {'k': kind, 'key': key}))
+          .getFirstListItem(Account.pb.filter('kind = {:k} && key = {:key}', {'k': kind, 'key': key}), query: {'profile': pid})
           .then<RecordModel?>((r) => r, onError: (Object _) => null);
-      final rec = existing != null ? await _col.update(existing.id, body: body) : await _col.create(body: body);
+      final rec = existing != null
+          ? await _col.update(existing.id, body: body, query: {'profile': pid})
+          : await _col.create(body: body, query: {'profile': pid});
       _ids['$kind/$key'] = rec.id;
     }
   }

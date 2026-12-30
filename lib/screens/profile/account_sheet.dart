@@ -1,14 +1,17 @@
 import 'dart:async';
-import 'dart:convert';
+import 'dart:io' show ContentType, HttpServer, InternetAddress, Platform;
+import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/layout.dart';
+import '../../core/platform/platform_detector.dart' show PlatformDetector;
 import '../../core/theme.dart';
 import '../../data/account/account.dart';
-import '../../data/net.dart';
 import '../../widgets/common.dart';
 import '../../widgets/liquid.dart';
 import '../../core/look.dart';
@@ -96,8 +99,24 @@ class _AccountFormState extends State<_AccountForm> {
     }
   }
 
+  void _onAuthChanged() {
+    if (!mounted) return;
+    final u = Account.user.value;
+    if (u != null && _googleBusy) {
+      Account.user.removeListener(_onAuthChanged);
+      setState(() => _googleBusy = false);
+      Navigator.of(context).pop();
+      showToast(
+        context,
+        Text('Signed in with Google as @${u.username}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+        icon: Icons.check_circle_rounded,
+      );
+    }
+  }
+
   @override
   void dispose() {
+    Account.user.removeListener(_onAuthChanged);
     _check?.cancel();
     _resendTimer?.cancel();
     for (final c in [_identity, _email, _username, _name, _password, _code, _current]) {
@@ -194,30 +213,132 @@ class _AccountFormState extends State<_AccountForm> {
       _googleBusy = true;
       _error = null;
     });
+
+    // 1. TV (Android TV / Google TV / LG / Samsung / Apple TV): QR scan + poll
+    if (!kIsWeb && PlatformDetector.isTV()) {
+      final rng = math.Random.secure();
+      const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+      final session = List.generate(16, (_) => chars[rng.nextInt(chars.length)]).join();
+      final qrUrl = '$accountServer/auth/tv?s=$session';
+      final ok = await _showTvGoogleQrDialog(qrUrl, session);
+      if (!mounted) return;
+      setState(() => _googleBusy = false);
+      if (ok && Account.user.value != null) {
+        final u = Account.user.value!;
+        Navigator.of(context).pop();
+        showToast(context, Text('Signed in with Google as @${u.username}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)), icon: Icons.check_circle_rounded);
+      }
+      return;
+    }
+
+    // 2. Desktop (Windows / macOS / Linux): local loopback server
+    if (!kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
+      HttpServer? server;
+      try {
+        server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        final redirect = 'http://127.0.0.1:${server.port}/cb';
+        final startUri = Uri.parse('$accountServer/api/auth/google/start?platform=desktop&redirect=${Uri.encodeComponent(redirect)}');
+        await launchUrl(startUri, mode: LaunchMode.externalApplication);
+        if (mounted) {
+          showToast(context, const Text('Finish signing in with Google in your browser…', style: TextStyle(fontSize: 13)), icon: Icons.open_in_browser_rounded);
+        }
+        String? code;
+        await for (final req in server.timeout(const Duration(minutes: 3))) {
+          code = req.uri.queryParameters['code'];
+          req.response
+            ..statusCode = 200
+            ..headers.contentType = ContentType.html
+            ..write('<!doctype html><html><body style="background:#0b0c0e;color:#fff;font-family:system-ui,sans-serif;text-align:center;padding:64px"><h1>CineAniPlex</h1><p>Signed in! You can close this window and return to the app.</p></body></html>');
+          await req.response.close();
+          break;
+        }
+        await server.close(force: true);
+        server = null;
+        if (code == null || code.isEmpty) {
+          if (mounted) setState(() => _error = 'Google Sign-In was cancelled.');
+          return;
+        }
+        final ok = await Account.exchangeGoogleCode(code);
+        if (!mounted) return;
+        if (ok && Account.user.value != null) {
+          final u = Account.user.value!;
+          Navigator.of(context).pop();
+          showToast(context, Text('Signed in with Google as @${u.username}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)), icon: Icons.check_circle_rounded);
+        } else {
+          setState(() => _error = 'Could not complete Google Sign-In. Try again.');
+        }
+      } catch (_) {
+        await server?.close(force: true);
+        if (mounted) setState(() => _error = 'Google Sign-In timed out or was cancelled.');
+      } finally {
+        if (mounted) setState(() => _googleBusy = false);
+      }
+      return;
+    }
+
+    // 3. Mobile (Android / iOS): external browser -> deep link cineaniplex://auth?code=...
     try {
-      final res = await netClient
-          .get(Uri.parse('$accountServer/api/auth/google/config'))
-          .timeout(const Duration(seconds: 10));
-      final data = json.decode(res.body) as Map<String, dynamic>;
-      if (data['configured'] == true && data['clientId'] is String) {
-        await launchUrl(Uri.parse('$accountServer/'), mode: LaunchMode.externalApplication);
-        if (mounted) {
-          showToast(
-            context,
-            const Text('Complete Google Sign-In in your browser, then sign in here.', style: TextStyle(fontSize: 13)),
-            icon: Icons.open_in_browser_rounded,
-          );
-        }
-      } else {
-        if (mounted) {
-          setState(() => _error = 'Google Sign-In is ready on the server — waiting for GOOGLE_CLIENT_ID to be configured.');
-        }
+      Account.user.addListener(_onAuthChanged);
+      final startUri = Uri.parse('$accountServer/api/auth/google/start?platform=mobile');
+      await launchUrl(startUri, mode: LaunchMode.externalApplication);
+      if (mounted) {
+        showToast(context, const Text('Choose your Google account in the browser to return automatically.', style: TextStyle(fontSize: 13)), icon: Icons.open_in_browser_rounded);
       }
     } catch (_) {
-      if (mounted) setState(() => _error = "Couldn't reach server to check Google Sign-In.");
-    } finally {
-      if (mounted) setState(() => _googleBusy = false);
+      Account.user.removeListener(_onAuthChanged);
+      if (mounted) {
+        setState(() {
+          _googleBusy = false;
+          _error = "Couldn't open your browser for Google Sign-In.";
+        });
+      }
     }
+  }
+
+  Future<bool> _showTvGoogleQrDialog(String qrUrl, String session) async {
+    var done = false;
+    Timer? pollTimer;
+    final res = await showCineAniPlexDialog<bool>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: .75),
+      builder: (ctx) {
+        pollTimer ??= Timer.periodic(const Duration(seconds: 2), (t) async {
+          if (done) return;
+          final ok = await Account.pollGoogleTv(session);
+          if (ok && ctx.mounted) {
+            done = true;
+            t.cancel();
+            Navigator.of(ctx).pop(true);
+          }
+        });
+        return CineAniPlexAlertDialog(
+          backgroundColor: CineAniPlexColors.surfaceHi,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+          title: const Text('Sign in with Google on TV', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
+                child: QrImageView(data: qrUrl, size: 190, backgroundColor: Colors.white),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'Scan this QR code with your phone camera, or open cineaniplex.my.id/auth/tv?s=$session',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12.5, color: CineAniPlexColors.textDim),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+          ],
+        );
+      },
+    );
+    pollTimer?.cancel();
+    return res == true;
   }
 
   void _switch(bool register) => setState(() {

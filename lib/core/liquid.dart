@@ -20,9 +20,9 @@ import 'theme.dart';
 abstract final class Liquid {
   static bool get on => choice.value;
 
-  /// This device's switch, and how finely it draws.
-  static Setting<bool> get choice => PlatformDetector.isTV() ? AppSettings.glassTv : AppSettings.liquidGlass;
-  static Setting<String> get quality => PlatformDetector.isTV() ? AppSettings.glassTvQuality : AppSettings.glassQuality;
+  /// Unified across all devices (phones, tablets, desktops, and TVs) so toggling Liquid Glass syncs everywhere.
+  static Setting<bool> get choice => AppSettings.liquidGlass;
+  static Setting<String> get quality => AppSettings.glassQuality;
 
   /// Painted glass instead of live. On Automatic: only the weakest devices (2 GB of memory or less). Every other
   /// phone gets the lens, one small shader (widgets/liquid_lens.dart), and paint only if it turns

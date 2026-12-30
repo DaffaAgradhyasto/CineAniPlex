@@ -1,0 +1,28 @@
+name: Crawl Plugin Index
+
+on:
+  schedule:
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+
+jobs:
+  crawl:
+    name: Crawl & publish live Nuvio/Vega/Shorts plugin index
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Crawl live GitHub manifests & publish to CineAniPlex Worker
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_UPLOAD_SECRET: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: |
+          python3 scripts/crawl_plugins_index.py \
+            --out plugins_index.json \
+            --publish-url https://www.cineaniplex.my.id/api/plugins/publish \
+            --max-pages 4 \
+            --workers 24

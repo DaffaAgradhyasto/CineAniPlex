@@ -39,6 +39,7 @@ import '../../data/party/friends.dart';
 import '../party/friends_view.dart';
 import '../party/party_widgets.dart';
 import 'account_sheet.dart';
+import 'developer_panel.dart';
 import 'phone_edit_dialog.dart';
 import 'recent_playbacks.dart';
 import '../../data/usenet/usenet.dart' show Usenet;
@@ -215,7 +216,7 @@ class _ProfilePageState extends State<ProfilePage> {
           const SizedBox(height: 26),
           switch (_tab) {
             _Tab.account => _Parts(tab: 'Account', open: _askedOf(_Tab.account), parts: [
-                _Part('Profile and sign-in', 'Your name and avatar, profiles, signing in, Discord and connected services', Icons.person_outline_rounded, (_) => const _AccountTab()),
+                _Part('Profile and sign-in', 'Your name and avatar, profiles, signing in and connected services', Icons.person_outline_rounded, (_) => const _AccountTab()),
                 _Part('Party profile', 'How everyone in Party sees you', Icons.public_rounded, (_) => const _PartyTab()),
               ]),
             _Tab.appearance => _AppearanceTab(open: _askedOf(_Tab.appearance)),
@@ -386,9 +387,33 @@ class _Header extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              AppSettings.displayName.value,
-              style: Look.display(phone ? 34 : 50),
+            Wrap(
+              spacing: 10,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  AppSettings.displayName.value,
+                  style: Look.display(phone ? 34 : 50),
+                ),
+                if (u != null && u.primaryRole != 'member')
+                  Builder(builder: (_) {
+                    final rd = u.primaryRoleDef;
+                    final col = rd?.color ?? const Color(0xFFFF2E43);
+                    return Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: col.withValues(alpha: .18),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: col.withValues(alpha: .7)),
+                      ),
+                      child: Text(
+                        (rd?.label ?? u.primaryRole).toUpperCase(),
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: .8, color: col),
+                      ),
+                    );
+                  }),
+              ],
             ),
             const SizedBox(height: 8),
             Text(u == null ? 'Local profile  ·  not signed in' : '@${u.username}', style: TextStyle(fontSize: 14, color: CineAniPlexColors.textDim)),
@@ -1275,6 +1300,28 @@ class _AccountTab extends StatelessWidget {
             ),
           ],
         ),
+      ),
+      ValueListenableBuilder<AccountUser?>(
+        valueListenable: Account.user,
+        builder: (context, u, _) {
+          if (u == null || (!u.isDeveloper && !u.canManageUsers)) return const SizedBox.shrink();
+          return _Section(
+            title: 'Developer Control Center',
+            subtitle: 'Full access unlocked for @${u.username} (110 roles, Premium grants, Party age unlock, live room control).',
+            children: [
+              _Row(
+                title: u.isDeveloper ? 'Developer Full Access' : 'Staff Moderation Access',
+                subtitle: 'Manage users, roles, Unlimited Premium, Party unlocks, rooms & backups',
+                trailing: _SmallButton(
+                  label: 'Open panel',
+                  icon: Icons.admin_panel_settings_rounded,
+                  primary: true,
+                  onTap: () => openDeveloperPanel(context),
+                ),
+              ),
+            ],
+          );
+        },
       ),
       const _ConnectedServices(),
       if (DiscordStatus.here) const _DiscordSection(),

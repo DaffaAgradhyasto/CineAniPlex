@@ -14,6 +14,7 @@ import android.os.Bundle
 import android.os.Process
 import android.os.SystemClock
 import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import android.util.Log
 import android.speech.RecognizerIntent
 import android.util.Rational
@@ -660,18 +661,29 @@ class MainActivity : FlutterActivity() {
         }
         else -> intent.type = "*/*"
       }
-      if (intent.resolveActivity(packageManager) == null) {
-        result.error("UNAVAILABLE", "This device has no file picker.", null)
-        return@setMethodCallHandler
-      }
       pendingFile?.success(null)
       pendingFile = result
       try {
+        // Android 11+ package visibility hides pickers from resolveActivity(); launch directly.
         @Suppress("DEPRECATION")
         startActivityForResult(intent, FILE_REQUEST)
-      } catch (e: ActivityNotFoundException) {
-        pendingFile = null
-        result.error("UNAVAILABLE", "This device has no file picker.", null)
+      } catch (_: ActivityNotFoundException) {
+        try {
+          val fallback = Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE)
+          when (call.method) {
+            "pickImage" -> fallback.type = "image/*"
+            "pickMedia" -> {
+              fallback.type = "*/*"
+              fallback.putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
+            }
+            else -> fallback.type = "*/*"
+          }
+          @Suppress("DEPRECATION")
+          startActivityForResult(Intent.createChooser(fallback, "Choose file"), FILE_REQUEST)
+        } catch (_: ActivityNotFoundException) {
+          pendingFile = null
+          result.error("UNAVAILABLE", "This device has no file picker.", null)
+        }
       }
     }
 
@@ -833,6 +845,10 @@ class MainActivity : FlutterActivity() {
     var name = unnamed
     contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
       if (c.moveToFirst()) c.getString(0)?.takeIf { it.isNotBlank() }?.let { name = it }
+    }
+    if (!name.contains('.')) {
+      val ext = contentResolver.getType(uri)?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
+      if (!ext.isNullOrBlank()) name = "$name.$ext"
     }
     // (a name is all it keeps: no folders, nothing that leaves the folder)
     name = name.replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001f]"), "_").trim('.', ' ').ifEmpty { unnamed }
