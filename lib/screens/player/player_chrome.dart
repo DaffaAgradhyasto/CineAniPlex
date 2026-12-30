@@ -18,6 +18,7 @@ import '../../data/playback/seek_thumbs.dart';
 import '../../widgets/common.dart';
 import '../../widgets/section_chrome.dart' show NetImage;
 import 'sources_page.dart' show AddonLogo, BadgeRow;
+import 'hybrid_caption_pill.dart' show MiniSpeechWaveform;
 import 'volume_slider.dart';
 import '../../core/layout.dart';
 import '../../widgets/liquid.dart';
@@ -543,6 +544,9 @@ class PlayerDock extends StatelessWidget {
     this.onPrevious,
     this.onAspectRatio,
     this.shapeActive = false,
+    this.onLiveCaption,
+    this.liveCaptionOn = false,
+    this.liveSpeechActive = false,
     this.onPip,
     this.onFullscreen,
     this.fullscreen = false,
@@ -584,6 +588,9 @@ class PlayerDock extends StatelessWidget {
   final VoidCallback? onFullscreen;
   final VoidCallback? onAspectRatio;
   final bool shapeActive;
+  final VoidCallback? onLiveCaption;
+  final bool liveCaptionOn;
+  final bool liveSpeechActive;
 
   @override
   Widget build(BuildContext context) {
@@ -604,6 +611,12 @@ class PlayerDock extends StatelessWidget {
               on: subtitlesOn,
               onTap: onSubtitles,
             ),
+            if (onLiveCaption != null)
+              _LiveCaptionTool(
+                on: liveCaptionOn,
+                speechActive: liveSpeechActive,
+                onTap: onLiveCaption!,
+              ),
             if (wide) ...[
               _Tool(icon: Icons.graphic_eq_rounded, tooltip: 'Audio', onTap: onAudio),
               _Tool(icon: Icons.speed_rounded, tooltip: 'Speed', onTap: onSpeed),
@@ -689,6 +702,9 @@ class TvDock extends StatelessWidget {
     this.onEpisodes,
     this.onNext,
     this.onPrevious,
+    this.onLiveCaption,
+    this.liveCaptionOn = false,
+    this.liveSpeechActive = false,
   });
   final bool paused;
   final bool subtitlesOn;
@@ -703,6 +719,9 @@ class TvDock extends StatelessWidget {
   final VoidCallback? onEpisodes;
   final VoidCallback? onNext;
   final VoidCallback? onPrevious;
+  final VoidCallback? onLiveCaption;
+  final bool liveCaptionOn;
+  final bool liveSpeechActive;
 
   @override
   Widget build(BuildContext context) => SizedBox(
@@ -724,6 +743,13 @@ class TvDock extends StatelessWidget {
           on: subtitlesOn,
           onTap: onSubtitles,
         ),
+        if (onLiveCaption != null)
+          _TvKey(
+            icon: Icons.translate_rounded,
+            tooltip: 'Live Caption & Translate',
+            on: liveCaptionOn,
+            onTap: onLiveCaption!,
+          ),
         _TvKey(icon: Icons.graphic_eq_rounded, tooltip: 'Audio', onTap: onAudio),
         _TvKey(icon: Icons.stream_rounded, tooltip: 'Sources', onTap: onSources),
         _TvKey(icon: Icons.tune_rounded, tooltip: 'Settings (S)', onTap: onSettings),
@@ -793,6 +819,9 @@ class PhoneTools extends StatelessWidget {
     this.onShape,
     this.onSpeed,
     this.speedActive = false,
+    this.onLiveCaption,
+    this.liveCaptionOn = false,
+    this.liveSpeechActive = false,
     this.landscape = false,
     this.onRotate,
   });
@@ -813,6 +842,9 @@ class PhoneTools extends StatelessWidget {
   final VoidCallback? onShape;
   final VoidCallback? onSpeed;
   final bool speedActive;
+  final VoidCallback? onLiveCaption;
+  final bool liveCaptionOn;
+  final bool liveSpeechActive;
 
   /// Whether the screen is on its side now: the rotate button turns it the other way.
   final bool landscape;
@@ -827,6 +859,12 @@ class PhoneTools extends StatelessWidget {
       child: _Capsule(
         children: [
           _Tool(icon: subtitlesOn ? Icons.closed_caption_rounded : Icons.closed_caption_off_outlined, tooltip: 'Subtitles', on: subtitlesOn, onTap: onSubtitles),
+          if (onLiveCaption != null)
+            _LiveCaptionTool(
+              on: liveCaptionOn,
+              speechActive: liveSpeechActive,
+              onTap: onLiveCaption!,
+            ),
           _Tool(icon: Icons.graphic_eq_rounded, tooltip: 'Audio', onTap: onAudio),
           if (onSpeed != null) _Tool(icon: Icons.speed_rounded, tooltip: 'Speed', on: speedActive, onTap: onSpeed!),
           _Tool(icon: Icons.tune_rounded, tooltip: 'Settings', onTap: onSettings),
@@ -925,6 +963,47 @@ class _Capsule extends StatelessWidget {
       borderRadius: BorderRadius.circular(19),
     ),
     child: Row(mainAxisSize: MainAxisSize.min, children: children),
+  );
+}
+
+class _LiveCaptionTool extends StatelessWidget {
+  const _LiveCaptionTool({required this.on, required this.speechActive, required this.onTap});
+  final bool on;
+  final bool speechActive;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Pressable(
+    tooltip: 'Live Caption & Translate',
+    onTap: onTap,
+    builder: (context, hovered, pressed) => AnimatedContainer(
+      duration: const Duration(milliseconds: 130),
+      height: 40,
+      padding: EdgeInsets.symmetric(horizontal: on ? 10 : 9),
+      decoration: Look.box(
+        borderRadius: BorderRadius.circular(Liquid.on ? 20 : 15),
+        color: on
+            ? CineAniPlexColors.accent.withValues(alpha: pressed ? 0.34 : 0.22)
+            : Colors.white.withValues(alpha: pressed ? .2 : (hovered ? .13 : 0)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.translate_rounded,
+            size: 20,
+            color: on || hovered ? Colors.white : const Color(0xD9FFFFFF),
+          ),
+          if (on) ...[
+            const SizedBox(width: 5),
+            MiniSpeechWaveform(
+              active: speechActive,
+              color: CineAniPlexColors.accent,
+            ),
+          ],
+        ],
+      ),
+    ),
   );
 }
 

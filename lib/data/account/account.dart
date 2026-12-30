@@ -458,7 +458,7 @@ class Account {
                 'deviceId': deviceId,
                 'label': label,
                 'platform': kIsWeb ? 'web' : defaultTargetPlatform.name,
-                'appVersion': '1.5.1',
+                'appVersion': '1.6.0',
               }),
             )
             .timeout(const Duration(seconds: 10));

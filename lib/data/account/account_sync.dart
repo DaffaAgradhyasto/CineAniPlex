@@ -301,7 +301,7 @@ class AccountSync {
         _onRemote(kind, key, _Remote(id, data, updatedMs, deleted));
       });
     }
-    _deltaTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+    _deltaTimer = Timer.periodic(const Duration(seconds: 180), (_) {
       if (uid != null && RealtimeHub.isChannelOpen('user:$uid')) return;
       unawaited(_pollDelta());
     });

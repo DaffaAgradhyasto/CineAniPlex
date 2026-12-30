@@ -89,6 +89,8 @@ import '../../data/sources/regions.dart';
 import 'player_info.dart';
 import 'player_menus.dart';
 import 'caption_overlay.dart';
+import 'hybrid_caption_pill.dart';
+import '../../data/captions/hybrid_caption_controller.dart';
 import 'picture_shape.dart';
 import 'seek_burst.dart';
 import 'sources_page.dart';
@@ -515,6 +517,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
   final _subs = <StreamSubscription<Object?>>[];
   final _position = ValueNotifier(Duration.zero);
   final _duration = ValueNotifier(Duration.zero);
+  final _hybridCaption = HybridCaptionController();
   bool _buffering = true;
   bool _started = false; // first frame shown; the backdrop stays away after that
 
@@ -780,6 +783,8 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _picture.attach();
+    unawaited(_hybridCaption.loadPrefs());
+    _subs.add(_player.subText.listen((s) => unawaited(_hybridCaption.onSubtitleText(s))));
     AppSettings.videoBrightness.addListener(_pictureBrightnessChanged);
     TitleFacts.language(widget.media).then((l) {
       if (mounted && l != null) setState(() => _ownLanguage = l);
@@ -850,6 +855,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
           _discord(); // (Discord's bar too)
         }
         final secs = p.inMilliseconds / 1000;
+        _hybridCaption.onPosition(p);
         _autoSync?.position(secs);
         _applySyncMap(secs);
         if (_veil && !_buffering && mounted) setState(() => _veil = false);
@@ -1057,6 +1063,7 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
     if (pz.Pip.active.value) unawaited(pz.Pip.exit());
     _sleepTimer?.cancel();
     _tapSkipTimer?.cancel();
+    _hybridCaption.dispose();
     _ear.stop();
     _checkTimer?.cancel();
     unawaited(_whisper?.then((w) => w?.close()));
@@ -1521,6 +1528,13 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
   /// (mpv was told in [_prepOpen]), and put it on.
   Future<void> _open(pz.Media m, {bool play = true}) async {
     _lastOpened = m;
+    unawaited(_hybridCaption.attachMedia(
+      title: widget.media.title,
+      streamUrl: m.uri,
+      headers: m.headers ?? const {},
+      duration: _duration.value > Duration.zero ? _duration.value : null,
+      isLive: false,
+    ));
     if (play && AppSettings.preferExternalPlayer.value && !widget.party && !widget.embedded && !widget.mini && !_externalLaunched) {
       if (await _tryPreferredExternal(m)) {
         play = false;
@@ -6591,6 +6605,9 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
                       videoHeight: _videoH,
                     ),
                   ),
+                Positioned.fill(
+                  child: HybridCaptionPill(controller: _hybridCaption),
+                ),
                 // A subtitle inside the video file can't be given the opening line the way a
                 // subtitle file is (data/subtitles/opening_line.dart). For its first ten
                 // seconds the app draws the same words itself, in the subtitles' look, at the
@@ -6767,72 +6784,99 @@ class _PlayerPageState extends State<_PlayerView> with WidgetsBindingObserver {
                               onMore: _onMore,
                             )
                           else if (phone)
-                            PhoneTools(
-                                subtitlesOn: _subtitle != 'Off',
-                                onSubtitles: () => _openPanel(_Tab.subtitles),
-                                onAudio: () => _openPanel(_Tab.audio),
-                                onSpeed: () => _openPanel(_Tab.speed),
-                                speedActive: _speed != 1.0,
-                                onSettings: _openPanel,
-                                onEpisodes: _store == null ? null : _toggleEpisodes,
-                                onNext: _store == null && widget.anime == null ? null : _playNext,
-                                onPrevious: _store == null ? null : _playPrevious,
-                                shapeLabel: _shape == PictureShape.fit ? null : _shape.label,
-                                onShape: () {
-                                  _setShape(_shape.next, note: true);
-                                  _poke(); // (the controls stay up to read what it changed to)
-                                },
-                                landscape: size.width > size.height,
-                                onRotate: _turnable ? _turn : null,
-                              )
+                            ListenableBuilder(
+                              listenable: _hybridCaption,
+                              builder: (context, _) => ValueListenableBuilder<bool>(
+                                valueListenable: _hybridCaption.speechActive,
+                                builder: (context, speechOn, _) => PhoneTools(
+                                  subtitlesOn: _subtitle != 'Off',
+                                  onSubtitles: () => _openPanel(_Tab.subtitles),
+                                  onLiveCaption: () => showHybridCaptionSheet(context, _hybridCaption),
+                                  liveCaptionOn: _hybridCaption.enabled,
+                                  liveSpeechActive: speechOn,
+                                  onAudio: () => _openPanel(_Tab.audio),
+                                  onSpeed: () => _openPanel(_Tab.speed),
+                                  speedActive: _speed != 1.0,
+                                  onSettings: _openPanel,
+                                  onEpisodes: _store == null ? null : _toggleEpisodes,
+                                  onNext: _store == null && widget.anime == null ? null : _playNext,
+                                  onPrevious: _store == null ? null : _playPrevious,
+                                  shapeLabel: _shape == PictureShape.fit ? null : _shape.label,
+                                  onShape: () {
+                                    _setShape(_shape.next, note: true);
+                                    _poke(); // (the controls stay up to read what it changed to)
+                                  },
+                                  landscape: size.width > size.height,
+                                  onRotate: _turnable ? _turn : null,
+                                ),
+                              ),
+                            )
                           else if (tvMenus)
-                            TvDock(
-                              paused: !_playing,
-                              subtitlesOn: _subtitle != 'Off',
-                              onPause: _togglePause,
-                              onSubtitles: () => _openPanel(_Tab.subtitles),
-                              onAudio: () => _openPanel(_Tab.audio),
-                              onSources: () => _openPanel(_Tab.sources),
-                              onSettings: _openPanel,
-                              onInfo: () => _openPanel(_Tab.info),
-                              onEpisodes: _store == null ? null : _toggleEpisodes,
-                              onNext: _store == null && widget.anime == null ? null : _playNext,
-                              onPrevious: _store == null ? null : _playPrevious,
+                            ListenableBuilder(
+                              listenable: _hybridCaption,
+                              builder: (context, _) => ValueListenableBuilder<bool>(
+                                valueListenable: _hybridCaption.speechActive,
+                                builder: (context, speechOn, _) => TvDock(
+                                  paused: !_playing,
+                                  subtitlesOn: _subtitle != 'Off',
+                                  onPause: _togglePause,
+                                  onSubtitles: () => _openPanel(_Tab.subtitles),
+                                  onLiveCaption: () => showHybridCaptionSheet(context, _hybridCaption),
+                                  liveCaptionOn: _hybridCaption.enabled,
+                                  liveSpeechActive: speechOn,
+                                  onAudio: () => _openPanel(_Tab.audio),
+                                  onSources: () => _openPanel(_Tab.sources),
+                                  onSettings: _openPanel,
+                                  onInfo: () => _openPanel(_Tab.info),
+                                  onEpisodes: _store == null ? null : _toggleEpisodes,
+                                  onNext: _store == null && widget.anime == null ? null : _playNext,
+                                  onPrevious: _store == null ? null : _playPrevious,
+                                ),
+                              ),
                             )
                           else
-                            PlayerDock(
-                                paused: !_playing,
-                                seekSeconds: AppSettings.seekSeconds.value,
-                                volume: _volume,
-                                maxVolume: volumeTopOf(_player), // (130: the boost, where mpv plays)
-                                showVolume: playersHaveVolume, // (a TV: the remote sets it)
-                                subtitlesOn: _subtitle != 'Off',
-                                fullscreen: _fullscreen,
-                                onPause: _togglePause,
-                                onBack: () => _seek(_position.value - Duration(seconds: AppSettings.seekSeconds.value)),
-                                onForward: () => _seek(_position.value + Duration(seconds: AppSettings.seekSeconds.value)),
-                                onVolume: (v) {
-                                  setState(() => _volume = v);
-                                  _player.setVolume(v);
-                                },
-                                onSubtitles: () => _openPanel(_Tab.subtitles),
-                                onAudio: () => _openPanel(_Tab.audio),
-                                onSpeed: () => _openPanel(_Tab.speed),
-                                onSources: () => _openPanel(_Tab.sources),
-                                onSettings: _openPanel,
-                                onEpisodes: _store == null ? null : _toggleEpisodes,
-                                onNext: _store == null && widget.anime == null ? null : _playNext,
-                                onPrevious: _store == null ? null : _playPrevious,
-                                onAspectRatio: () {
-                                  _setShape(_shape.next, note: true);
-                                  _poke();
-                                },
-                                shapeActive: _shape != PictureShape.fit,
-                                landscape: size.width > size.height,
-                                onRotate: _turnable && !widget.embedded && !widget.mini ? _turn : null,
-                                onPip: _pipOk && !widget.embedded ? _enterPip : null,
-                                onFullscreen: isDesktopNative ? _toggleFullscreen : null,
+                            ListenableBuilder(
+                              listenable: _hybridCaption,
+                              builder: (context, _) => ValueListenableBuilder<bool>(
+                                valueListenable: _hybridCaption.speechActive,
+                                builder: (context, speechOn, _) => PlayerDock(
+                                  paused: !_playing,
+                                  seekSeconds: AppSettings.seekSeconds.value,
+                                  volume: _volume,
+                                  maxVolume: volumeTopOf(_player), // (130: the boost, where mpv plays)
+                                  showVolume: playersHaveVolume, // (a TV: the remote sets it)
+                                  subtitlesOn: _subtitle != 'Off',
+                                  fullscreen: _fullscreen,
+                                  onPause: _togglePause,
+                                  onBack: () => _seek(_position.value - Duration(seconds: AppSettings.seekSeconds.value)),
+                                  onForward: () => _seek(_position.value + Duration(seconds: AppSettings.seekSeconds.value)),
+                                  onVolume: (v) {
+                                    setState(() => _volume = v);
+                                    _player.setVolume(v);
+                                  },
+                                  onSubtitles: () => _openPanel(_Tab.subtitles),
+                                  onLiveCaption: () => showHybridCaptionSheet(context, _hybridCaption),
+                                  liveCaptionOn: _hybridCaption.enabled,
+                                  liveSpeechActive: speechOn,
+                                  onAudio: () => _openPanel(_Tab.audio),
+                                  onSpeed: () => _openPanel(_Tab.speed),
+                                  onSources: () => _openPanel(_Tab.sources),
+                                  onSettings: _openPanel,
+                                  onEpisodes: _store == null ? null : _toggleEpisodes,
+                                  onNext: _store == null && widget.anime == null ? null : _playNext,
+                                  onPrevious: _store == null ? null : _playPrevious,
+                                  onAspectRatio: () {
+                                    _setShape(_shape.next, note: true);
+                                    _poke();
+                                  },
+                                  shapeActive: _shape != PictureShape.fit,
+                                  landscape: size.width > size.height,
+                                  onRotate: _turnable && !widget.embedded && !widget.mini ? _turn : null,
+                                  onPip: _pipOk && !widget.embedded ? _enterPip : null,
+                                  onFullscreen: isDesktopNative ? _toggleFullscreen : null,
+                                ),
                               ),
+                            ),
                         ],
                       ),
                     ),

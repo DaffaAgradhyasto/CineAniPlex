@@ -19,7 +19,9 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import android.util.Log
+import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.util.Rational
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -78,9 +80,64 @@ class MainActivity : FlutterActivity() {
 
   // Voice search (lib/widgets/voice_search.dart): the answer waiting for Android's "Speak now"
   private var pendingVoice: MethodChannel.Result? = null
+  private var liveSpeechChannel: MethodChannel? = null
+  private var liveSpeechRecognizer: SpeechRecognizer? = null
+  private var liveSpeechActive = false
+  private var liveSpeechLocale = ""
   private var pendingFile: MethodChannel.Result? = null
   private var pendingFileIsBook = false
   private var pendingFileIsMedia = false
+
+  private fun startLiveSpeechLoop() {
+    if (!liveSpeechActive) return
+    try {
+      liveSpeechRecognizer?.destroy()
+    } catch (_: Exception) {}
+    try {
+      val rec = SpeechRecognizer.createSpeechRecognizer(this)
+      liveSpeechRecognizer = rec
+      rec.setRecognitionListener(object : RecognitionListener {
+        override fun onReadyForSpeech(params: Bundle?) {}
+        override fun onBeginningOfSpeech() {}
+        override fun onRmsChanged(rmsdB: Float) {}
+        override fun onBufferReceived(buffer: ByteArray?) {}
+        override fun onEndOfSpeech() {}
+        override fun onError(error: Int) {
+          if (!liveSpeechActive) return
+          if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS || error == SpeechRecognizer.ERROR_CLIENT) {
+            liveSpeechActive = false
+            liveSpeechChannel?.invokeMethod("onUnavailable", null)
+            return
+          }
+          window.decorView.postDelayed({ if (liveSpeechActive) startLiveSpeechLoop() }, 600)
+        }
+        override fun onResults(results: Bundle?) {
+          val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+          if (text.isNotBlank()) {
+            liveSpeechChannel?.invokeMethod("onResult", mapOf("text" to text, "isFinal" to true, "lang" to liveSpeechLocale.ifBlank { "auto" }))
+          }
+          if (liveSpeechActive) window.decorView.postDelayed({ if (liveSpeechActive) startLiveSpeechLoop() }, 180)
+        }
+        override fun onPartialResults(partialResults: Bundle?) {
+          val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+          if (text.isNotBlank()) {
+            liveSpeechChannel?.invokeMethod("onResult", mapOf("text" to text, "isFinal" to false, "lang" to liveSpeechLocale.ifBlank { "auto" }))
+          }
+        }
+        override fun onEvent(eventType: Int, params: Bundle?) {}
+      })
+      val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        if (liveSpeechLocale.isNotBlank()) putExtra(RecognizerIntent.EXTRA_LANGUAGE, liveSpeechLocale)
+      }
+      rec.startListening(intent)
+    } catch (_: Exception) {
+      liveSpeechActive = false
+      liveSpeechChannel?.invokeMethod("onUnavailable", null)
+    }
+  }
 
   private fun speechIntent(prompt: String?): Intent =
     Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -789,6 +846,45 @@ class MainActivity : FlutterActivity() {
       }
     }
 
+    // CineAniPlex: lightweight continuous live speech caption (Layer 2)
+    liveSpeechChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cineaniplex/live_speech").also { ch ->
+      ch.setMethodCallHandler { call, result ->
+        when (call.method) {
+          "start" -> {
+            val args = call.arguments as? Map<*, *>
+            liveSpeechLocale = (args?.get("locale") as? String)?.trim().orEmpty()
+            runOnUiThread {
+              if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+                ch.invokeMethod("onUnavailable", null)
+                result.success(false)
+                return@runOnUiThread
+              }
+              liveSpeechActive = true
+              startLiveSpeechLoop()
+              result.success(true)
+            }
+          }
+          "setLanguage" -> {
+            val args = call.arguments as? Map<*, *>
+            liveSpeechLocale = (args?.get("locale") as? String)?.trim().orEmpty()
+            runOnUiThread {
+              if (liveSpeechActive) startLiveSpeechLoop()
+            }
+            result.success(null)
+          }
+          "stop" -> {
+            liveSpeechActive = false
+            runOnUiThread {
+              try { liveSpeechRecognizer?.destroy() } catch (_: Exception) {}
+              liveSpeechRecognizer = null
+            }
+            result.success(null)
+          }
+          else -> result.notImplemented()
+        }
+      }
+    }
+
     // CineAniPlex: deep links (`cineaniplex://bubble?...` scanned with phone camera or tapped in browser)
     deepLinkChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cineaniplex/deep_link").also { ch ->
       ch.setMethodCallHandler { call, result ->
@@ -988,6 +1084,9 @@ class MainActivity : FlutterActivity() {
   }
 
   override fun onDestroy() {
+    liveSpeechActive = false
+    try { liveSpeechRecognizer?.destroy() } catch (_: Exception) {}
+    liveSpeechRecognizer = null
     externalPlayerChannel.dispose()
     watchGamepads(false)
     super.onDestroy()

@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../account/account.dart';
@@ -82,9 +82,18 @@ class RealtimeHub {
 
   static bool get _usingAbly => _ablyWs != null;
 
+  static bool _inBackground = false;
+  static AppLifecycleListener? _lifecycle;
+
   static void start() {
     if (_started) return;
     _started = true;
+    _lifecycle ??= AppLifecycleListener(
+      onPause: () => setBackground(true),
+      onHide: () => setBackground(true),
+      onResume: () => setBackground(false),
+      onShow: () => setBackground(false),
+    );
     Account.user.addListener(_syncAuth);
     _syncAuth();
   }
@@ -387,6 +396,20 @@ class RealtimeHub {
       return;
     }
     _ablyRetry = Timer(Duration(milliseconds: delayMs), () => unawaited(_connectPrimary()));
+  }
+
+  /// Super-hemat lifecycle hook: detaches idle `presence:global` while app is backgrounded
+  /// and re-attaches instantaneously when foregrounded (cuts idle Ably quota massively!).
+  static void setBackground(bool background) {
+    if (_inBackground == background) return;
+    _inBackground = background;
+    if (!_usingAbly) return;
+    if (background) {
+      _ablyDetach('presence:global');
+    } else if (_uid != null) {
+      _wantedChannels.add('presence:global');
+      _ablyAttach('presence:global');
+    }
   }
 
   static void ensure(String channel) {

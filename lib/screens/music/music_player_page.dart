@@ -12,6 +12,8 @@ import '../../core/platform/platform_detector.dart';
 import '../../core/theme.dart';
 import '../../core/lean.dart';
 import '../../data/music/music_player.dart';
+import '../../data/captions/caption_languages.dart';
+import '../../data/captions/free_translate.dart';
 import '../../data/party/rooms.dart';
 import '../../data/party/watch_party.dart';
 import '../../models/music/music_track.dart';
@@ -672,9 +674,60 @@ class _LyricsViewState extends State<_LyricsView> {
   late final Future<LyricsData> _future = _p.lyricsFor(widget.track);
   final _keys = <GlobalKey>[];
   List<SyncedLyricLine> _lines = const [];
+  List<String> _translatedLines = const [];
+  bool _translateOn = false;
+  bool _translating = false;
+  String _targetLang = 'id';
   int _current = -1;
   // scrolled by hand (or walked with a remote): the lyrics stay where they were put for a while
   final _hands = FollowHold();
+
+  Future<void> _ensureTranslated() async {
+    if (!_translateOn || _lines.isEmpty || _translating) return;
+    setState(() => _translating = true);
+    final out = await FreeTranslate.translateBatchCached(
+      [for (final l in _lines) l.text],
+      cacheId: 'music:${widget.track.id}',
+      sourceLang: 'auto',
+      targetLang: _targetLang,
+    );
+    if (!mounted) return;
+    setState(() {
+      _translatedLines = out;
+      _translating = false;
+    });
+  }
+
+  Future<void> _pickLang() async {
+    final chosen = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: const Color(0xFF111218),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          children: [
+            for (final lang in CaptionLanguages.targets.take(30))
+              ListTile(
+                dense: true,
+                title: Text(lang.display, style: const TextStyle(color: Colors.white)),
+                trailing: lang.code == _targetLang ? Icon(Icons.check_rounded, color: accentOf(ctx), size: 18) : null,
+                onTap: () => Navigator.of(ctx).pop(lang.code),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (chosen != null && mounted) {
+      setState(() {
+        _targetLang = chosen;
+        _translateOn = true;
+        _translatedLines = const [];
+      });
+      unawaited(_ensureTranslated());
+    }
+  }
 
   @override
   void initState() {
@@ -727,9 +780,11 @@ class _LyricsViewState extends State<_LyricsView> {
           }
           if (!identical(_lines, d.syncedLines)) {
             _lines = d.syncedLines;
+            _translatedLines = const [];
             _keys
               ..clear()
               ..addAll(List.generate(_lines.length, (_) => GlobalKey()));
+            if (_translateOn) unawaited(_ensureTranslated());
           }
           return EdgeFade(
             shader: (r) => const LinearGradient(
@@ -740,8 +795,34 @@ class _LyricsViewState extends State<_LyricsView> {
             ).createShader(r),
             child: _hands.watch(
               child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 40, 20, 200),
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 200),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: Row(
+                    children: [
+                      FilterChipPill(
+                        label: _translating
+                            ? 'Menerjemahkan…'
+                            : _translateOn
+                                ? 'Terjemahan (${_targetLang.toUpperCase()})'
+                                : 'Terjemahkan Lirik',
+                        icon: Icons.translate_rounded,
+                        selected: _translateOn,
+                        onTap: () {
+                          setState(() => _translateOn = !_translateOn);
+                          if (_translateOn && _translatedLines.isEmpty) unawaited(_ensureTranslated());
+                        },
+                      ),
+                      const SizedBox(width: 8),
+                      if (_translateOn)
+                        GestureDetector(
+                          onTap: _pickLang,
+                          child: const Text('Ganti bahasa', style: TextStyle(fontSize: 12.5, color: Colors.white60, decoration: TextDecoration.underline)),
+                        ),
+                    ],
+                  ),
+                ),
                 for (var i = 0; i < _lines.length; i++)
                   Pressable(
                     key: _keys[i],
@@ -750,24 +831,51 @@ class _LyricsViewState extends State<_LyricsView> {
                       _hands.release();
                       _p.seek(_lines[i].timestamp);
                     },
-                    builder: (context, hovered, _) => Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 7),
-                      child: AnimatedDefaultTextStyle(
-                        duration: const Duration(milliseconds: 260),
-                        style: DefaultTextStyle.of(context).style.merge(TextStyle(
-                          fontSize: i == _current ? 24 : 20,
-                          height: 1.3,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -.4,
-                          color: i == _current
-                              ? CineAniPlexDark.text
-                              : hovered
-                                  ? Colors.white.withValues(alpha: .7)
-                                  : Colors.white.withValues(alpha: i < _current ? .35 : .45),
-                        )),
-                        child: Text(_lines[i].text.isEmpty ? '♪' : _lines[i].text),
-                      ),
-                    ),
+                    builder: (context, hovered, _) {
+                      final hasTr = _translateOn && i < _translatedLines.length && _translatedLines[i].trim().isNotEmpty && _translatedLines[i].trim() != _lines[i].text.trim();
+                      final active = i == _current;
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 7),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            AnimatedDefaultTextStyle(
+                              duration: const Duration(milliseconds: 260),
+                              style: DefaultTextStyle.of(context).style.merge(TextStyle(
+                                fontSize: hasTr ? (active ? 16 : 14) : (active ? 24 : 20),
+                                height: 1.3,
+                                fontWeight: hasTr ? FontWeight.w500 : FontWeight.w800,
+                                letterSpacing: -.3,
+                                color: hasTr
+                                    ? Colors.white.withValues(alpha: active ? .70 : .32)
+                                    : active
+                                        ? CineAniPlexDark.text
+                                        : hovered
+                                            ? Colors.white.withValues(alpha: .7)
+                                            : Colors.white.withValues(alpha: i < _current ? .35 : .45),
+                              )),
+                              child: Text(_lines[i].text.isEmpty ? '♪' : _lines[i].text),
+                            ),
+                            if (hasTr)
+                              AnimatedDefaultTextStyle(
+                                duration: const Duration(milliseconds: 260),
+                                style: DefaultTextStyle.of(context).style.merge(TextStyle(
+                                  fontSize: active ? 23 : 19,
+                                  height: 1.3,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -.4,
+                                  color: active
+                                      ? CineAniPlexDark.text
+                                      : hovered
+                                          ? Colors.white.withValues(alpha: .7)
+                                          : Colors.white.withValues(alpha: i < _current ? .35 : .45),
+                                )),
+                                child: Text(_translatedLines[i]),
+                              ),
+                          ],
+                        ),
+                      );
+                    },
                   ),
               ]),
               ),
