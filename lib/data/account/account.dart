@@ -108,14 +108,24 @@ class Account {
     );
     _fromStore();
     pb.authStore.onChange.listen((_) => _fromStore());
+    ServerRouter.listeners.add((url) => pb.baseURL = url);
     for (final s in [AppSettings.displayName, AppSettings.avatarUrl, AppSettings.avatarLabel]) {
       s.addListener(_schedulePush);
     }
     // Refresh the saved session; only a real "no longer valid" signs out, not being offline.
     if (pb.authStore.isValid) {
+      final usedBase = accountServer;
       unawaited(
-        pb.collection('users').authRefresh().then((_) {}, onError: (Object e) {
-          if (e is ClientException && (e.statusCode == 401 || e.statusCode == 403 || e.statusCode == 404)) pb.authStore.clear();
+        pb.collection('users').authRefresh().then((_) {
+          ServerRouter.reportSuccess(usedBase);
+        }, onError: (Object e) {
+          if (e is ClientException && (e.statusCode == 401 || e.statusCode == 403 || e.statusCode == 404)) {
+            pb.authStore.clear();
+          } else if (e is ClientException) {
+            ServerRouter.reportFailure(usedBase, statusCode: e.statusCode);
+          } else {
+            ServerRouter.reportFailure(usedBase);
+          }
         }),
       );
     }
@@ -432,20 +442,24 @@ class Account {
       }
       final label = user.value?.username.isNotEmpty == true ? '@${user.value!.username}' : AppSettings.displayName.value;
       final client = resilientClient();
+      final base = accountServer;
       try {
         final res = await client
             .post(
-              Uri.parse('$accountServer/api/device/heartbeat'),
+              Uri.parse('$base/api/device/heartbeat'),
               headers: {'Content-Type': 'application/json'},
               body: json.encode({
                 'deviceId': deviceId,
                 'label': label,
                 'platform': kIsWeb ? 'web' : defaultTargetPlatform.name,
-                'appVersion': '1.5.0',
+                'appVersion': '1.5.1',
               }),
             )
             .timeout(const Duration(seconds: 10));
-        if (res.statusCode == 200) {
+        if (res.statusCode == 429 || res.statusCode >= 500) {
+          ServerRouter.reportFailure(base, statusCode: res.statusCode);
+        } else if (res.statusCode == 200) {
+          ServerRouter.reportSuccess(base);
           final j = json.decode(res.body) as Map<String, dynamic>;
           deviceBanned.value = j['banned'] == true;
           deviceMuted.value = j['muted'] == true;
