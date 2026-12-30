@@ -1,3 +1,5 @@
+import java.io.FileInputStream
+import java.util.Properties
 import java.util.UUID
 
 plugins {
@@ -354,10 +356,10 @@ android {
     }
 
     val keystorePropsFile = rootProject.file("key.properties")
-    val keystoreProps = java.util.Properties()
+    val keystoreProps = Properties()
     val hasReleaseKeystore = keystorePropsFile.exists()
     if (hasReleaseKeystore) {
-        java.io.FileInputStream(keystorePropsFile).use { keystoreProps.load(it) }
+        FileInputStream(keystorePropsFile).use { keystoreProps.load(it) }
     }
 
     signingConfigs {
