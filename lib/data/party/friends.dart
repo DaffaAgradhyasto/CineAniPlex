@@ -109,7 +109,12 @@ class Friends {
     }
     RealtimeHub.start();
     _wsSub = RealtimeHub.on('user:$id').listen((e) {
-      if (e.event == 'friends:update') _soon();
+      if (e.event == 'friends:update') {
+        _soon();
+      } else if (e.event == 'sync:bell') {
+        final k = '${e.payload['k'] ?? ''}';
+        if (k.isEmpty || k == 'friends:update' || k == 'sync:item') _soon();
+      }
     });
     _presSub = RealtimeHub.on('presence:global').listen((e) {
       if (e.event == 'presence:join' || e.event == 'presence:leave' || e.event == 'presence:update') {

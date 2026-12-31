@@ -207,6 +207,13 @@ class _LoungePageState extends State<LoungePage> {
       case 'lounge':
         final l = e.lounge;
         if (l != null) setState(() => _lounge = l);
+      case 'bell':
+        _soon?.cancel();
+        _soon = Timer(const Duration(milliseconds: 220), () {
+          if (!mounted) return;
+          unawaited(_refreshDetail());
+          if (_seated) unawaited(_loadMessages());
+        });
       case 'members':
       case 'you':
         _soon?.cancel();

@@ -111,7 +111,7 @@ class SoundListener {
       await core.stop();
       if (!file.existsSync()) return null;
       final bytes = await file.readAsBytes();
-      if (bytes.length < 16000 * 2 * 10) return null; // under ten seconds of sound
+      if (bytes.length < 16000 * 2 * 1) return null; // under one second of sound
       final silero = await sileroModel();
       final speech = await Isolate.run(() {
         final pcm = Int16List(bytes.length ~/ 2);

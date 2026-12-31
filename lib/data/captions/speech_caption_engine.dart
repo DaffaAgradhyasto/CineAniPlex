@@ -22,11 +22,16 @@ class SpeechSegment {
   final String detectedLang;
 }
 
+/// Layer 2 note: Android's system `SpeechRecognizer` microphone loop triggers an
+/// intrusive "Google Voice" chime/popup every cycle and cannot listen to internal
+/// player audio directly. By default it is **disabled** so ALL platforms use the
+/// 100% silent internal-audio pipeline (LRCLIB -> Subtitle+Translate -> mpv
+/// `ao=pcm` 16 kHz mono + Silero VAD + Whisper + Google Translate).
 class SpeechCaptionEngine {
   static const _channel = MethodChannel('cineaniplex/live_speech');
   static bool _bound = false;
   static final _segments = StreamController<SpeechSegment>.broadcast();
-  static final available = ValueNotifier<bool>(!kIsWeb && Platform.isAndroid);
+  static final available = ValueNotifier<bool>(false);
   static bool _active = false;
 
   static Stream<SpeechSegment> get segments => _segments.stream;
@@ -52,10 +57,12 @@ class SpeechCaptionEngine {
     });
   }
 
-  /// Starts continuous lightweight OS speech recognition without modal popup dialogs.
-  static Future<bool> start({String sourceLang = 'auto'}) async {
-    if (kIsWeb || !Platform.isAndroid) {
+  /// Disabled by default to prevent Android's Google Voice beep/popup.
+  /// Pass [allowMicPopup] = true only if the user explicitly opts into microphone mode.
+  static Future<bool> start({String sourceLang = 'auto', bool allowMicPopup = false}) async {
+    if (!allowMicPopup || kIsWeb || !Platform.isAndroid) {
       available.value = false;
+      _active = false;
       return false;
     }
     _ensureBound();

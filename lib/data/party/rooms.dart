@@ -126,6 +126,7 @@ class Rooms {
   static StreamSubscription<RealtimeEvent>? _wsSub;
   static StreamSubscription<Map<String, dynamic>>? _p2pSub;
   static StreamSubscription<RealtimeEvent>? _presenceSub;
+  static StreamSubscription<RealtimeEvent>? _lobbySub;
   static String? _uid;
   static String? _watching; // room id the live updates are for
   static Timer? _poll;
@@ -153,6 +154,8 @@ class Rooms {
     _poll?.cancel();
     _msgPoll?.cancel();
     _presenceSub?.cancel();
+    _lobbySub?.cancel();
+    _lobbySub = null;
     _seenMsgs.clear();
     _setMine(null);
     public.value = const [];
@@ -160,6 +163,10 @@ class Rooms {
     RealtimeHub.start();
     _presenceSub = RealtimeHub.on('presence:global').listen((e) {
       if (e.event == 'presence:join' || e.event == 'presence:leave') _soon();
+    });
+    // Zero-delay public room list updates via tiny `lobby:bell` (no idle polling!)
+    _lobbySub = RealtimeHub.on('lobby').listen((e) {
+      if (e.event == 'lobby:bell') _soon();
     });
     refresh();
     _poll = Timer.periodic(const Duration(seconds: 120), (_) {

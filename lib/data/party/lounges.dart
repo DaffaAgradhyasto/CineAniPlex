@@ -280,7 +280,12 @@ class Lounges {
       final uid = Account.user.value?.id;
       if (uid == null) return () async {};
       final sub = RealtimeHub.on('user:$uid').listen((e) {
-        if (e.event == 'lounge:reply') onData(e.payload);
+        if (e.event == 'lounge:reply') {
+          onData(e.payload);
+        } else if (e.event == 'sync:bell') {
+          final k = '${e.payload['k'] ?? ''}';
+          if (k == 'lounge:reply' || k == 'lounge:update') unawaited(refresh());
+        }
       });
       return () async => sub.cancel();
     }
@@ -289,7 +294,12 @@ class Lounges {
       final ch = 'lounge:$lid';
       RealtimeHub.ensure(ch);
       final sub = RealtimeHub.on(ch).listen((e) {
-        if (e.event == 'lounge:event') onData(e.payload);
+        if (e.event == 'lounge:event') {
+          onData(e.payload);
+        } else if (e.event == 'lounge:bell') {
+          final t = '${e.payload['t'] ?? 'update'}';
+          onData({'type': 'bell', 'kind': t});
+        }
       });
       return () async {
         await sub.cancel();

@@ -47,6 +47,8 @@ class RealtimeHub {
     'watch:sync',
     'sync:bell',
     'room:bell',
+    'lobby:bell',
+    'lounge:bell',
   };
 
   static String? _uid;
@@ -219,8 +221,8 @@ class RealtimeHub {
     if (isNew && !_inBackground) {
       unawaited(_pollDelta(channel));
     }
-    // Open signaling-only Ably socket ONLY for active voice/watch Party Rooms!
-    if (channel.startsWith('room:')) {
+    // Open signaling-only Ably socket for active Party Rooms or open Lounges!
+    if (channel.startsWith('room:') || channel.startsWith('lounge:')) {
       unawaited(_connectAblyIfNeeded(attachChannel: channel));
     }
   }
@@ -229,7 +231,7 @@ class RealtimeHub {
     _wantedChannels.remove(channel);
     _channelVer.remove(channel);
     _channelEtag.remove(channel);
-    if (channel.startsWith('room:')) {
+    if (channel.startsWith('room:') || channel.startsWith('lounge:')) {
       _ablyDetach(channel);
     }
   }
@@ -405,7 +407,7 @@ class RealtimeHub {
   }
 
   static void _ablyAttach(String channel) {
-    if (!channel.startsWith('room:')) return;
+    if (!channel.startsWith('room:') && !channel.startsWith('lounge:') && channel != 'lobby') return;
     final ablyCh = _toAblyCh(channel);
     if (_ablyAttached.add(ablyCh)) {
       _ablySend({'action': 10, 'channel': ablyCh});
@@ -440,8 +442,10 @@ class RealtimeHub {
             _ablySend({'action': 10, 'channel': fullUserCh});
           }
         }
+        // Always subscribe to public room lobby doorbell (read-only, ultra-tiny <=40B frames!)
+        _ablyAttach('lobby');
         for (final ch in _wantedChannels) {
-          if (ch.startsWith('room:')) _ablyAttach(ch);
+          if (ch.startsWith('room:') || ch.startsWith('lounge:')) _ablyAttach(ch);
         }
         return;
       }
@@ -492,6 +496,14 @@ class RealtimeHub {
           final ts = (j['ts'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch;
           if (ev == 'sync:bell' && _uid != null) {
             events.add(RealtimeEvent(channel: 'user:${_uid!}', event: ev, payload: payload, ts: ts));
+            continue;
+          }
+          if (ev == 'lobby:bell') {
+            events.add(RealtimeEvent(channel: 'lobby', event: ev, payload: payload, ts: ts));
+            continue;
+          }
+          if (ev == 'lounge:bell') {
+            events.add(RealtimeEvent(channel: ch, event: ev, payload: payload, ts: ts));
             continue;
           }
           if (ev == 'room:bell') {

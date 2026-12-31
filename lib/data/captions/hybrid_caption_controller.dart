@@ -286,20 +286,18 @@ class HybridCaptionController extends ChangeNotifier {
       }
     }
 
-    // Layer 2: Native lightweight SpeechRecognizer (no heavy AI model download)
-    final startedSpeech = await SpeechCaptionEngine.start(sourceLang: sourceLang);
-    if (startedSpeech && !_disposed && enabled) {
-      activeLayer.value = 'Live Speech';
-      _speechSub = SpeechCaptionEngine.segments.listen((seg) {
-        speechActive.value = true;
-        unawaited(_translateAndEmit(seg.text, layer: 'Live Speech', detectedLang: seg.detectedLang));
-      });
+    // Layer 2 (Silent, 0 ms, ALL platforms): Realtime Subtitle + Google Translate
+    // whenever a subtitle line is already active (Anime, Movies, TV, Shorts).
+    if (mode == CaptionMode.auto && _lastSubText.isNotEmpty) {
+      activeLayer.value = 'Subtitle + Translate';
+      unawaited(onSubtitleText(_lastSubText, force: true));
       return;
     }
 
-    // Layer 3: Internal Audio Tap (mpv ao=pcm 16 kHz mono + Silero VAD + 2.5s look-ahead)
+    // Layer 3 (Silent Internal Audio Tap — NO mic, NO Google Voice popup/beep!):
+    // mpv `ao=pcm` 16 kHz mono + pure-Dart Silero VAD + 2.5s look-ahead + Whisper.
     if (_streamUrl.isNotEmpty && !_isLive) {
-      activeLayer.value = 'Audio Tap';
+      activeLayer.value = 'Audio Tap (Senyap)';
       _lookAheadTimer = Timer.periodic(const Duration(seconds: 5), (_) {
         if (_sampling || _disposed || !enabled) return;
         unawaited(_pollLookAhead());
@@ -309,7 +307,7 @@ class HybridCaptionController extends ChangeNotifier {
       activeLayer.value = 'Subtitle + Translate';
       unawaited(onSubtitleText(_lastSubText, force: true));
     } else {
-      activeLayer.value = 'Standby';
+      activeLayer.value = 'Standby (Senyap)';
     }
   }
 

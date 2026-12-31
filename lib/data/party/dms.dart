@@ -119,6 +119,19 @@ class Dms {
         }
       } else if (e.event == 'dm:read') {
         unawaited(refresh());
+      } else if (e.event == 'sync:bell') {
+        final k = '${e.payload['k'] ?? ''}';
+        if (k.isEmpty || k == 'dm:message' || k == 'dm:read') {
+          unawaited(refresh());
+          final p = openWith;
+          if (p != null) {
+            unawaited(history(p).then((list) {
+              for (final m in list.reversed) {
+                if (_polledIds.add(m.id)) _events.add(('create', m));
+              }
+            }).catchError((Object _) {}));
+          }
+        }
       }
     });
     refresh();

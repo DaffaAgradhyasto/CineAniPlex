@@ -337,8 +337,8 @@ class _HybridCaptionSheetBodyState extends State<_HybridCaptionSheetBody> {
                     padding: const EdgeInsets.only(bottom: 10),
                     child: Text(
                       c.enabled
-                          ? 'Mesin aktif: $layer • Tarik kapsul subtitle di layar untuk memindah posisi'
-                          : 'Nonaktif • Aktifkan untuk terjemahan lirik LRCLIB & ucapan langsung gratis',
+                          ? 'Mesin aktif: $layer (tanpa popup Google Voice) • Tarik kapsul untuk memindah posisi'
+                          : 'Nonaktif • Aktifkan untuk lirik LRCLIB, terjemahan subtitle & audio internal senyap',
                       style: const TextStyle(fontSize: 12, color: Colors.white60),
                     ),
                   ),
