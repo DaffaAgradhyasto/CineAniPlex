@@ -7,6 +7,7 @@ import 'package:pocketbase/pocketbase.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'account.dart';
+import 'lan_sync_bus.dart';
 import '../party/realtime_hub.dart';
 import '../profiles/profiles.dart' show Profiles;
 
@@ -81,6 +82,8 @@ class _Remote {
 class AccountSync {
   static final _sources = <String, SyncSource>{};
   static final status = ValueNotifier<String>('');
+  /// Fires on every applied remote sync change so any screen can refresh in-place.
+  static final lastRemoteChange = ValueNotifier<int>(0);
   static String? _user;
   static Map<String, Map<String, _Known>> _known = {};
   static final _ids = <String, String>{}; // "kind/key" -> record id
@@ -137,6 +140,7 @@ class AccountSync {
   }
 
   static void _stop() {
+    LanSyncBus.stop();
     _unsub?.call();
     _unsub = null;
     _wsSub?.cancel();
@@ -272,19 +276,38 @@ class AccountSync {
     known[key] = _Known(r.deleted ? 0 : _hash(r.data), r.time, r.deleted);
     try {
       await src.apply(key, r.deleted ? null : r.data);
+      lastRemoteChange.value = DateTime.now().millisecondsSinceEpoch;
     } catch (_) {}
     _saveKnown();
   }
 
-  // ── live updates from other devices (instant DO WebSocket push + slow delta fallback) ──
+  // ── live updates: Tier 0 LAN UDP (<2ms, 0 internet) + Tier 1 opaque sync:bell (<40ms) ──
 
   static Future<void> _subscribe() async {
     _deltaTimer?.cancel();
     _wsSub?.cancel();
     final uid = _user;
     if (uid != null) {
+      LanSyncBus.start(
+        userId: uid,
+        onBell: (kind, profile, _) {
+          if (kind != 'profiles' && profile != _profileId && profile != '_account_') return;
+          unawaited(_pollDelta());
+        },
+      );
       RealtimeHub.start();
       _wsSub = RealtimeHub.on('user:$uid').listen((e) {
+        if (e.event == 'sync:bell') {
+          final p = e.payload;
+          final k = '${p['k'] ?? ''}';
+          final itemProfile = '${p['p'] ?? _profileId}';
+          if (k.isNotEmpty && k != 'profiles' && k != 'sync:item' && k != 'dm:message' && k != 'friends:update' && !_sources.containsKey(k)) {
+            return;
+          }
+          if (k != 'profiles' && itemProfile != _profileId && itemProfile != '_account_') return;
+          unawaited(_pollDelta()); // Incremental 1-row fetch!
+          return;
+        }
         if (e.event != 'sync:item') return;
         final p = e.payload;
         final kind = '${p['kind'] ?? ''}';
@@ -301,10 +324,6 @@ class AccountSync {
         _onRemote(kind, key, _Remote(id, data, updatedMs, deleted));
       });
     }
-    _deltaTimer = Timer.periodic(const Duration(seconds: 180), (_) {
-      if (uid != null && RealtimeHub.isChannelOpen('user:$uid')) return;
-      unawaited(_pollDelta());
-    });
     _unsub?.call();
     _unsub = null;
   }
@@ -380,7 +399,7 @@ class AccountSync {
   static void _onLocal(String kind) {
     if (_user == null || _paused) return;
     _timers[kind]?.cancel();
-    _timers[kind] = Timer(const Duration(milliseconds: 300), () => _pushChanges(kind));
+    _timers[kind] = Timer(const Duration(milliseconds: 400), () => _pushChanges(kind));
   }
 
   // One send at a time for each kind: two of the same item, started close together, could
@@ -408,6 +427,7 @@ class AccountSync {
     try {
       await _pushMany(ups);
       _saveKnown();
+      LanSyncBus.notify(kind: kind, profile: _profileId);
       status.value = 'Synced';
     } catch (e) {
       status.value = _offline(e) ? 'Offline · will sync when back' : 'Sync paused';

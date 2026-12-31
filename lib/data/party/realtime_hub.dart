@@ -39,8 +39,8 @@ class RealtimeHub {
   static final connected = ValueNotifier<bool>(false);
   static final activeEngine = ValueNotifier<String>('json-delta');
 
-  /// Only these ultra-rare signaling events may ever touch Ably Realtime.
-  static const _ablyAllowedEvents = {'voice:signal', 'watch:sync'};
+  /// Only these ultra-rare signaling/doorbell events may ever touch Ably Realtime.
+  static const _ablyAllowedEvents = {'voice:signal', 'watch:sync', 'sync:bell', 'room:bell'};
 
   static String? _uid;
   static String? _token;
@@ -48,15 +48,15 @@ class RealtimeHub {
   static bool _inBackground = false;
   static AppLifecycleListener? _lifecycle;
 
-  // Active channels + ETag JSON delta cursors
+  // Active channels + ETag JSON delta cursors (fallback only when doorbell WS is offline!)
   static final _wantedChannels = <String>{};
   static final _channelVer = <String, int>{};
   static final _channelEtag = <String, String>{};
   static final _deltaInFlight = <String>{};
-  static Timer? _fastDeltaTimer;
-  static Timer? _userDeltaTimer;
+  static Timer? _fallbackTimer;
+  static int _fallbackBackoffMs = 15000;
 
-  // Signaling-only Ably state (ONLY opened when a `room:*` channel is active!)
+  // Doorbell + Signaling-only Ably state (`cineaniplex:sig:u:<hash16>` + active `room:*`)
   static WebSocketChannel? _ablyWs;
   static StreamSubscription<dynamic>? _ablySub;
   static Timer? _ablyRetry;
@@ -65,6 +65,7 @@ class RealtimeHub {
   static final _ablyQueue = <String, List<Map<String, dynamic>>>{};
   static String? _ablyToken;
   static String _ablyPrefix = 'cineaniplex:sig:';
+  static String? _ablyUserChannel; // Opaque `u:<16hex>` channel for this user only
   static int _ablyTokenExpMs = 0;
   static int _ablyAttempts = 0;
   static int _ablyMsgSerial = 0;
@@ -88,7 +89,7 @@ class RealtimeHub {
     _syncAuth();
   }
 
-  /// Pauses JSON delta polling & disconnects idle Ably socket while app is backgrounded.
+  /// Pauses all timers & closes Ably doorbell socket immediately while app is backgrounded.
   static void setBackground(bool background) {
     if (_inBackground == background) return;
     _inBackground = background;
@@ -96,10 +97,14 @@ class RealtimeHub {
       _stopDeltaTimers();
       if (!_hasActiveRoom) _closeAbly();
     } else if (_uid != null) {
-      _startDeltaTimers();
-      if (_hasActiveRoom) unawaited(_connectAblyIfNeeded());
+      unawaited(_connectAblyIfNeeded());
       final uid = _uid!;
       unawaited(_pollDelta('user:$uid'));
+      for (final ch in List.of(_wantedChannels)) {
+        if (ch.startsWith('room:') || ch.startsWith('lounge:')) {
+          unawaited(_pollDelta(ch));
+        }
+      }
     }
   }
 
@@ -111,41 +116,38 @@ class RealtimeHub {
     _uid = uid;
     _token = token;
     _ablyToken = null;
+    _ablyUserChannel = null;
     _ablyTokenExpMs = 0;
     _ablyDisabled = false;
     _ablyRetryAfter = null;
     closeAll();
     if (uid != null && token.isNotEmpty) {
       _wantedChannels.add('user:$uid');
-      activeEngine.value = 'json-delta';
+      activeEngine.value = 'doorbell+json-delta';
       connected.value = true;
-      if (!_inBackground) _startDeltaTimers();
+      if (!_inBackground) {
+        unawaited(_connectAblyIfNeeded());
+      }
     }
   }
 
-  static void _startDeltaTimers() {
+  /// Adaptive zero-waste fallback: runs ONLY when Ably doorbell WS is unavailable!
+  static void _scheduleFallbackPolling() {
     _stopDeltaTimers();
-    // Active rooms & lounges: crisp ETag 304 check every 2.5s (0 DB reads, ~150B idle!)
-    _fastDeltaTimer = Timer.periodic(const Duration(milliseconds: 2500), (_) {
-      if (_inBackground || _uid == null) return;
+    if (_inBackground || _uid == null || _usingAbly) return;
+    _fallbackTimer = Timer(Duration(milliseconds: _fallbackBackoffMs), () {
+      if (_inBackground || _uid == null || _usingAbly) return;
       for (final ch in List.of(_wantedChannels)) {
-        if (ch.startsWith('room:') || ch.startsWith('lounge:')) {
-          unawaited(_pollDelta(ch));
-        }
+        unawaited(_pollDelta(ch));
       }
-    });
-    // Personal user channel (DMs/friends/sync): ETag 304 check every 12s while foreground
-    _userDeltaTimer = Timer.periodic(const Duration(seconds: 12), (_) {
-      if (_inBackground || _uid == null) return;
-      unawaited(_pollDelta('user:${_uid!}'));
+      _fallbackBackoffMs = (_fallbackBackoffMs * 2).clamp(15000, 120000);
+      _scheduleFallbackPolling();
     });
   }
 
   static void _stopDeltaTimers() {
-    _fastDeltaTimer?.cancel();
-    _fastDeltaTimer = null;
-    _userDeltaTimer?.cancel();
-    _userDeltaTimer = null;
+    _fallbackTimer?.cancel();
+    _fallbackTimer = null;
   }
 
   static Future<void> _pollDelta(String channel) async {
@@ -222,8 +224,6 @@ class RealtimeHub {
     _channelEtag.remove(channel);
     if (channel.startsWith('room:')) {
       _ablyDetach(channel);
-      // Close Ably socket completely the second user exits the last room!
-      if (!_hasActiveRoom) _closeAbly();
     }
   }
 
@@ -317,6 +317,7 @@ class RealtimeHub {
       if (j is Map<String, dynamic> && j['ok'] == true && j['token'] is String) {
         _ablyToken = j['token'] as String;
         _ablyPrefix = (j['prefix'] as String?) ?? 'cineaniplex:sig:';
+        _ablyUserChannel = j['userChannel'] as String?;
         _ablyTokenExpMs = (j['expiresAt'] as num?)?.toInt() ?? (now + 3600000);
         return _ablyToken;
       }
@@ -329,17 +330,23 @@ class RealtimeHub {
   }
 
   static Future<void> _connectAblyIfNeeded({String? attachChannel}) async {
-    if (!_hasActiveRoom || _uid == null) return;
+    if (_inBackground || _uid == null) return;
     if (_ablyWs != null) {
       if (attachChannel != null) _ablyAttach(attachChannel);
       return;
     }
     final retryAfter = _ablyRetryAfter;
-    if (_ablyDisabled && (retryAfter == null || DateTime.now().isBefore(retryAfter))) return;
+    if (_ablyDisabled && (retryAfter == null || DateTime.now().isBefore(retryAfter))) {
+      _scheduleFallbackPolling();
+      return;
+    }
     _ablyDisabled = false;
 
     final token = await _fetchAblyToken();
-    if (token == null || token.isEmpty || !_hasActiveRoom || _uid == null) return;
+    if (token == null || token.isEmpty || _inBackground || _uid == null) {
+      _scheduleFallbackPolling();
+      return;
+    }
 
     final uri = Uri.parse(
       'wss://realtime.ably.io/?access_token=${Uri.encodeQueryComponent(token)}&v=3&format=json&heartbeats=true',
@@ -357,7 +364,7 @@ class RealtimeHub {
           return ch;
         });
       }
-      if (!_hasActiveRoom || _uid == null) {
+      if (_inBackground || _uid == null) {
         try {
           await ws.sink.close();
         } catch (_) {}
@@ -365,9 +372,11 @@ class RealtimeHub {
       }
       _ablyWs = ws;
       _ablyAttempts = 0;
+      _fallbackBackoffMs = 15000;
+      _stopDeltaTimers(); // ZERO idle polling while doorbell WS is alive!
       _ablyAttached.clear();
       _ablyReady.clear();
-      activeEngine.value = 'json-delta+ably-sig';
+      activeEngine.value = 'doorbell+ably-sig';
       _ablySub = ws.stream.listen(
         _handleAblyFrame,
         onError: (_) => _scheduleAblyRetry(),
@@ -376,6 +385,7 @@ class RealtimeHub {
       );
     } catch (_) {
       _ablyRetryAfter = DateTime.now().add(const Duration(seconds: 25));
+      _scheduleFallbackPolling();
     }
   }
 
@@ -416,6 +426,13 @@ class RealtimeHub {
         return;
       }
       if (action == 4) {
+        final userCh = _ablyUserChannel;
+        if (userCh != null && userCh.isNotEmpty) {
+          final fullUserCh = _toAblyCh(userCh);
+          if (_ablyAttached.add(fullUserCh)) {
+            _ablySend({'action': 10, 'channel': fullUserCh});
+          }
+        }
         for (final ch in _wantedChannels) {
           if (ch.startsWith('room:')) _ablyAttach(ch);
         }
@@ -466,6 +483,15 @@ class RealtimeHub {
               ? Map<String, dynamic>.from(j['payload'] as Map)
               : <String, dynamic>{};
           final ts = (j['ts'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch;
+          if (ev == 'sync:bell' && _uid != null) {
+            events.add(RealtimeEvent(channel: 'user:${_uid!}', event: ev, payload: payload, ts: ts));
+            continue;
+          }
+          if (ev == 'room:bell') {
+            events.add(RealtimeEvent(channel: ch, event: ev, payload: payload, ts: ts));
+            unawaited(_pollDelta(ch));
+            continue;
+          }
           events.add(RealtimeEvent(channel: ch, event: ev, payload: payload, ts: ts));
         }
       }
@@ -489,7 +515,8 @@ class RealtimeHub {
 
   static void _scheduleAblyRetry() {
     _closeAbly();
-    if (!_hasActiveRoom || _uid == null) return;
+    if (_inBackground || _uid == null) return;
+    _scheduleFallbackPolling();
     final delayMs = (1000 * (1 << _ablyAttempts.clamp(0, 4))).clamp(1000, 16000);
     _ablyAttempts++;
     if (_ablyAttempts >= 4) {
