@@ -649,6 +649,11 @@ jobs:
             echo "$out" | grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" || { echo "::error::$apk missing v3"; exit 1; }
             echo "$out" | grep -q "CN=CineAniPlex" || { echo "::error::$apk wrong signer CN"; exit 1; }
             echo "$out" | grep -q "O=Xarion" || { echo "::error::$apk wrong signer O"; exit 1; }
+            ZIPALIGN=$(find "$ANDROID_HOME/build-tools" "$ANDROID_SDK_ROOT/build-tools" -name zipalign 2>/dev/null | sort -V | tail -n 1 || true)
+            if [ -n "$ZIPALIGN" ]; then
+              "$ZIPALIGN" -c 4 "$apk" >/dev/null || { echo "::error::$apk failed zipalign -c 4"; exit 1; }
+              echo "zipalign -c 4: OK"
+            fi
           done
       # whisper.cpp (speech to words, for automatic subtitle sync): the bridge's functions exported
       # by libcineaniplex_llama.so, where the app's Dart looks (lib/data/subtitles/whisper_sync.dart).

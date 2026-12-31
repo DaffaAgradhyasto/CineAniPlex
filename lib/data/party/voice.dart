@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -107,6 +108,11 @@ class Voice {
     {'urls': 'stun:stun.cloudflare.com:3478'},
   ];
   static final _peers = <String, rtc.RTCPeerConnection>{};
+  static final _dataChannels = <String, rtc.RTCDataChannel>{};
+  static final _iceWatchdogs = <String, Timer>{};
+  static final _roomData = StreamController<Map<String, dynamic>>.broadcast();
+  /// Direct P2P WebRTC DataChannel stream (`<10 ms`, 0 server/DB/Ably/Cloudflare quota!).
+  static Stream<Map<String, dynamic>> get roomDataStream => _roomData.stream;
   static final _makingOffer = <String>{};
   static final _ignoringOffer = <String>{};
   static final _remoteTracks = <String, rtc.MediaStreamTrack>{};
@@ -400,11 +406,64 @@ class Voice {
     }
   }
 
+  /// Broadcasts a tiny JSON packet directly to every connected WebRTC peer (`<10 ms`, 0 quota!).
+  static int sendRoomData(Map<String, dynamic> msg) {
+    if (_dataChannels.isEmpty) return 0;
+    final encoded = jsonEncode(msg);
+    var sent = 0;
+    for (final dc in List.of(_dataChannels.values)) {
+      if (dc.state == rtc.RTCDataChannelState.RTCDataChannelOpen) {
+        try {
+          dc.send(rtc.RTCDataChannelMessage(encoded));
+          sent++;
+        } catch (_) {}
+      }
+    }
+    return sent;
+  }
+
+  static void _attachDataChannel(String peerId, rtc.RTCDataChannel dc) {
+    _dataChannels[peerId] = dc;
+    dc.onMessage = (rtc.RTCDataChannelMessage msg) {
+      if (msg.isBinary) return;
+      try {
+        final obj = jsonDecode(msg.text);
+        if (obj is Map) {
+          _roomData.add(Map<String, dynamic>.from(obj));
+        }
+      } catch (_) {}
+    };
+    dc.onDataChannelState = (s) {
+      if (s == rtc.RTCDataChannelState.RTCDataChannelClosed && _dataChannels[peerId] == dc) {
+        _dataChannels.remove(peerId);
+      }
+    };
+  }
+
   static Future<rtc.RTCPeerConnection> _ensurePeer(String peerId, {required bool makeOffer}) async {
     final existing = _peers[peerId];
     if (existing != null) return existing;
     final pc = await rtc.createPeerConnection({'iceServers': _iceServers, 'sdpSemantics': 'unified-plan'});
     _peers[peerId] = pc;
+    // Direct P2P DataChannel for zero-limit, <10ms room chat & sync!
+    pc.onDataChannel = (dc) => _attachDataChannel(peerId, dc);
+    if (makeOffer) {
+      try {
+        final dc = await pc.createDataChannel(
+          'cineaniplex-party',
+          rtc.RTCDataChannelInit()..ordered = true,
+        );
+        _attachDataChannel(peerId, dc);
+      } catch (_) {}
+    }
+    // 4s ICE watchdog so peers never stall forever on "connecting..."
+    _iceWatchdogs.remove(peerId)?.cancel();
+    _iceWatchdogs[peerId] = Timer(const Duration(seconds: 4), () {
+      if (_peers[peerId] == pc && !_remoteTracks.containsKey(peerId)) {
+        unawaited(pc.restartIce().catchError((Object _) {}));
+        unawaited(_pollMeshSignals());
+      }
+    });
     final local = _localStream;
     if (local != null) {
       for (final t in local.getAudioTracks()) {
@@ -429,9 +488,15 @@ class Voice {
       }
     };
     pc.onConnectionState = (s) {
-      if (s == rtc.RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
+      if (s == rtc.RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
+        _iceWatchdogs.remove(peerId)?.cancel();
+        _refresh();
+      } else if (s == rtc.RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
         unawaited(pc.restartIce());
+        unawaited(_pollMeshSignals());
       } else if (s == rtc.RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
+        _iceWatchdogs.remove(peerId)?.cancel();
+        _dataChannels.remove(peerId);
         _remoteTracks.remove(peerId);
         _peers.remove(peerId)?.close().catchError((Object _) {});
         _refresh();

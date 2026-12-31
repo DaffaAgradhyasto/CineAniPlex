@@ -40,7 +40,14 @@ class RealtimeHub {
   static final activeEngine = ValueNotifier<String>('json-delta');
 
   /// Only these ultra-rare signaling/doorbell events may ever touch Ably Realtime.
-  static const _ablyAllowedEvents = {'voice:signal', 'watch:sync', 'sync:bell', 'room:bell'};
+  static const _ablyAllowedEvents = {
+    'voice:signal',
+    'voice:peer_joined',
+    'voice:peer_left',
+    'watch:sync',
+    'sync:bell',
+    'room:bell',
+  };
 
   static String? _uid;
   static String? _token;

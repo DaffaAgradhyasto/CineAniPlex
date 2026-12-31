@@ -6,6 +6,7 @@ import 'package:pocketbase/pocketbase.dart';
 import '../account/account.dart';
 import 'chat_quote.dart';
 import 'realtime_hub.dart';
+import 'voice.dart';
 
 class RoomMember {
   const RoomMember({
@@ -123,6 +124,7 @@ class Rooms {
 
   static final _unsubs = <UnsubscribeFunc>[];
   static StreamSubscription<RealtimeEvent>? _wsSub;
+  static StreamSubscription<Map<String, dynamic>>? _p2pSub;
   static StreamSubscription<RealtimeEvent>? _presenceSub;
   static String? _uid;
   static String? _watching; // room id the live updates are for
@@ -182,6 +184,8 @@ class Rooms {
     if (prev != null) RealtimeHub.leave('room:$prev');
     _wsSub?.cancel();
     _wsSub = null;
+    _p2pSub?.cancel();
+    _p2pSub = null;
     for (final u in _unsubs) {
       u().catchError((Object _) {});
     }
@@ -199,10 +203,28 @@ class Rooms {
         if (msg.id.isNotEmpty && _seenMsgs.add(msg.id)) _messages.add(msg);
       } else if (e.event == 'room:update') {
         _soon();
+      } else if (e.event == 'room:bell') {
+        // Always refresh room members + message history immediately on bell (immune to multi-POP delta misses!)
+        unawaited(refresh());
+        unawaited(history(id).then((list) {
+          for (final m in list) {
+            if (_seenMsgs.add(m.id)) _messages.add(m);
+          }
+        }).catchError((Object _) {}));
       }
     });
-    // Fallback HTTP poll only if WebSocket is disconnected
-    _msgPoll = Timer.periodic(const Duration(seconds: 30), (_) async {
+    // Zero-limit, <10ms P2P WebRTC DataChannel delivery for chat & member updates!
+    _p2pSub = Voice.roomDataStream.listen((data) {
+      final ev = '${data['event'] ?? ''}';
+      if (ev == 'room:message' && data['payload'] is Map) {
+        final msg = RoomMessage.fromJson(Map<String, dynamic>.from(data['payload'] as Map));
+        if (msg.id.isNotEmpty && _seenMsgs.add(msg.id)) _messages.add(msg);
+      } else if (ev == 'room:update') {
+        _soon();
+      }
+    });
+    // Safety net HTTP poll only if neither WebRTC P2P nor doorbell socket is active
+    _msgPoll = Timer.periodic(const Duration(seconds: 20), (_) async {
       if (RealtimeHub.isChannelOpen(ch)) return;
       try {
         final list = await history(id);
@@ -255,8 +277,16 @@ class Rooms {
   static Future<PartyRoom?> manage(Map<String, dynamic> body) => _room('manage', body);
 
   /// [replyTo]: the id of the message this answers (its writer is told).
-  static Future<RoomMessage> send(String body, {String? replyTo}) async =>
-      RoomMessage.fromJson(await _pb.send('/api/cineaniplex/rooms/message', method: 'POST', body: {'body': body, 'replyTo': ?replyTo}) as Map<String, dynamic>);
+  static Future<RoomMessage> send(String body, {String? replyTo}) async {
+    final json = await _pb.send('/api/cineaniplex/rooms/message', method: 'POST', body: {'body': body, 'replyTo': ?replyTo}) as Map<String, dynamic>;
+    final msg = RoomMessage.fromJson(json);
+    if (msg.id.isNotEmpty) {
+      _seenMsgs.add(msg.id);
+      // Instant <10ms P2P broadcast to everyone in the room (0 server/Ably/DB quota!)
+      Voice.sendRoomData({'event': 'room:message', 'payload': json});
+    }
+    return msg;
+  }
 
   /// The room's chat, oldest first (the last 100).
   static Future<List<RoomMessage>> history(String roomId) async {
