@@ -10,7 +10,10 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
+import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -22,6 +25,46 @@ MAX_RETRIES = 5
 
 
 def upload_chunk(token: str, chat_id: str, data: bytes, filename: str, caption: str) -> str:
+    url = f"https://api.telegram.org/bot{token}/sendDocument"
+    curl_bin = shutil.which("curl") or shutil.which("curl.exe")
+    if curl_bin:
+        last_err = None
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".bin") as tf:
+            tf.write(data)
+            tmp_path = tf.name
+        try:
+            for attempt in range(1, MAX_RETRIES + 1):
+                try:
+                    cmd = [
+                        curl_bin, "-sS", "--http1.1", "--max-time", "120",
+                        "--connect-timeout", "20",
+                        "-F", f"chat_id={chat_id}",
+                        "-F", "disable_content_type_detection=true",
+                        "-F", f"caption={caption[:1000]}",
+                        "-F", f"document=@{tmp_path};filename={filename};type=application/octet-stream",
+                        url,
+                    ]
+                    out = subprocess.check_output(cmd, stderr=subprocess.PIPE, timeout=135).decode("utf-8", errors="replace")
+                    res = json.loads(out)
+                    if not res.get("ok"):
+                        raise RuntimeError(f"Telegram upload failed: {res}")
+                    doc = res["result"].get("document") or {}
+                    file_id = doc.get("file_id")
+                    if not file_id:
+                        raise RuntimeError(f"No file_id returned: {res}")
+                    return file_id
+                except Exception as ex:
+                    last_err = ex
+                    wait = min(15, 2 * attempt)
+                    print(f"  WARN: {filename} attempt {attempt}/{MAX_RETRIES} failed: {ex} (retry in {wait}s)", file=sys.stderr, flush=True)
+                    time.sleep(wait)
+        finally:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+        raise RuntimeError(f"Failed uploading {filename} after {MAX_RETRIES} attempts: {last_err}")
+
     boundary = "----CineAniPlexBoundary7a9b"
     parts = []
     for name, val in [
@@ -47,7 +90,7 @@ def upload_chunk(token: str, chat_id: str, data: bytes, filename: str, caption: 
     for attempt in range(1, MAX_RETRIES + 1):
         try:
             req = urllib.request.Request(
-                f"https://api.telegram.org/bot{token}/sendDocument",
+                url,
                 data=body,
                 headers={
                     "Content-Type": f"multipart/form-data; boundary={boundary}",
@@ -55,7 +98,7 @@ def upload_chunk(token: str, chat_id: str, data: bytes, filename: str, caption: 
                 },
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=180) as resp:
+            with urllib.request.urlopen(req, timeout=120) as resp:
                 res = json.loads(resp.read().decode("utf-8"))
             if not res.get("ok"):
                 raise RuntimeError(f"Telegram upload failed: {res}")
@@ -67,7 +110,7 @@ def upload_chunk(token: str, chat_id: str, data: bytes, filename: str, caption: 
         except Exception as ex:
             last_err = ex
             wait = min(15, 2 * attempt)
-            print(f"  WARN: {filename} attempt {attempt}/{MAX_RETRIES} failed: {ex} (retry in {wait}s)", file=sys.stderr)
+            print(f"  WARN: {filename} attempt {attempt}/{MAX_RETRIES} failed: {ex} (retry in {wait}s)", file=sys.stderr, flush=True)
             time.sleep(wait)
     raise RuntimeError(f"Failed uploading {filename} after {MAX_RETRIES} attempts: {last_err}")
 
@@ -133,10 +176,13 @@ def main():
     chunks = [raw[i : i + CHUNK_SIZE] for i in range(0, total_size, CHUNK_SIZE)] or [b""]
 
     file_ids = []
+    slug_tag = hashlib.sha256(args.slug.encode("utf-8")).hexdigest()[:10]
     for idx, chunk in enumerate(chunks, start=1):
-        part_name = f"{path.name}.part{idx:03d}" if len(chunks) > 1 else path.name
+        # Use opaque .bin chunk names so Telegram never tarpits .exe/.zip filenames;
+        # the download proxy restores the real filename via Content-Disposition.
+        part_name = f"cap_{slug_tag}_v{args.version}_{idx:03d}.bin"
         caption = f"CineAniPlex v{args.version} | {args.label} ({idx}/{len(chunks)})"
-        print(f"Uploading {part_name} ({len(chunk)} bytes)...")
+        print(f"Uploading {part_name} ({len(chunk)} bytes)...", flush=True)
         fid = upload_chunk(token, chat_id, chunk, part_name, caption)
         file_ids.append(fid)
 
