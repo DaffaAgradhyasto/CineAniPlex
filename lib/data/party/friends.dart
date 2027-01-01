@@ -36,6 +36,7 @@ class Friends {
   static void start() {
     RealtimeHub.start();
     RealtimeHub.onlineIds.addListener(_applyLiveOnline);
+    RealtimeHub.reconnectTick.addListener(refresh);
     Account.user.addListener(_userChanged);
     _userChanged();
   }

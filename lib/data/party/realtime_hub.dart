@@ -38,6 +38,8 @@ class RealtimeHub {
   static final onlineIds = ValueNotifier<Set<String>>(const {});
   static final connected = ValueNotifier<bool>(false);
   static final activeEngine = ValueNotifier<String>('json-delta');
+  /// Increments every time the doorbell WebSocket connects/reconnects so all stores catch up instantly.
+  static final reconnectTick = ValueNotifier<int>(0);
 
   /// Only these ultra-rare signaling/doorbell events may ever touch Ably Realtime.
   static const _ablyAllowedEvents = {
@@ -211,6 +213,8 @@ class RealtimeHub {
       client.close();
     }
   }
+
+  static bool get ablyLive => _ablyWs != null;
 
   static void ensure(String channel) {
     final token = _token;
@@ -447,6 +451,7 @@ class RealtimeHub {
         for (final ch in _wantedChannels) {
           if (ch.startsWith('room:') || ch.startsWith('lounge:')) _ablyAttach(ch);
         }
+        reconnectTick.value = reconnectTick.value + 1;
         return;
       }
       if (action == 9) {

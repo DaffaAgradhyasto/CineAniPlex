@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import '../../core/lean.dart';
 import '../../data/captions/caption_languages.dart';
 import '../../data/captions/hybrid_caption_controller.dart';
+import '../../features/ai_captions/model_manager.dart';
 import '../../core/theme.dart';
 
 /// Draggable 2-line frosted-glass floating caption/lyric/translation pill.
@@ -25,6 +26,12 @@ class HybridCaptionPill extends StatefulWidget {
 class _HybridCaptionPillState extends State<HybridCaptionPill> {
   double? _dragX;
   double? _dragY;
+
+  @override
+  void initState() {
+    super.initState();
+    ModelManagerService.instance.init();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -279,6 +286,12 @@ class _HybridCaptionSheetBodyState extends State<_HybridCaptionSheetBody> {
   String _search = '';
 
   @override
+  void initState() {
+    super.initState();
+    ModelManagerService.instance.init();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final c = widget.controller;
     final filtered = [
@@ -342,6 +355,96 @@ class _HybridCaptionSheetBodyState extends State<_HybridCaptionSheetBody> {
                       style: const TextStyle(fontSize: 12, color: Colors.white60),
                     ),
                   ),
+                ),
+                ListenableBuilder(
+                  listenable: ModelManagerService.instance,
+                  builder: (context, _) {
+                    final mgr = ModelManagerService.instance;
+                    if (!mgr.isSupported) return const SizedBox.shrink();
+                    return ValueListenableBuilder<double?>(
+                      valueListenable: mgr.downloadProgress,
+                      builder: (context, prog, _) => ValueListenableBuilder<String?>(
+                        valueListenable: mgr.downloadStatus,
+                        builder: (context, dlStatus, _) => Container(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.06),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    mgr.isReady ? Icons.offline_pin_rounded : Icons.download_rounded,
+                                    size: 16,
+                                    color: mgr.isReady ? Colors.greenAccent : CineAniPlexColors.accent,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      mgr.isReady
+                                          ? 'AI Offline Siap (${mgr.selectedSize.label})'
+                                          : (dlStatus ?? 'Model Whisper Offline (Deteksi 99+ bahasa, Subtitles Off)'),
+                                      style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                                    ),
+                                  ),
+                                  if (!mgr.isReady && prog == null)
+                                    TextButton(
+                                      style: TextButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                        minimumSize: Size.zero,
+                                        backgroundColor: CineAniPlexColors.accent.withValues(alpha: 0.22),
+                                      ),
+                                      onPressed: () async {
+                                        final ok = await mgr.downloadSelected();
+                                        if (ok) await c.onModelReady();
+                                      },
+                                      child: const Text('Unduh', style: TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                                    ),
+                                  if (prog != null)
+                                    TextButton(
+                                      style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), minimumSize: Size.zero),
+                                      onPressed: mgr.cancelDownload,
+                                      child: const Text('Batal', style: TextStyle(color: Colors.white70, fontSize: 11.5)),
+                                    ),
+                                ],
+                              ),
+                              if (prog != null) ...[
+                                const SizedBox(height: 6),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(4),
+                                  child: LinearProgressIndicator(
+                                    value: prog > 0 ? prog : null,
+                                    minHeight: 5,
+                                    backgroundColor: Colors.white12,
+                                    color: CineAniPlexColors.accent,
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 6,
+                                children: [
+                                  for (final sz in AiCaptionModelSize.values)
+                                    ChoiceChip(
+                                      label: Text(sz.label, style: const TextStyle(fontSize: 11)),
+                                      selected: mgr.selectedSize == sz,
+                                      visualDensity: VisualDensity.compact,
+                                      selectedColor: CineAniPlexColors.accent.withValues(alpha: 0.28),
+                                      onSelected: (_) => mgr.selectSize(sz),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
                 ),
                 Wrap(
                   spacing: 8,

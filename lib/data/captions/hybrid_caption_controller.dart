@@ -9,6 +9,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../features/ai_captions/model_manager.dart';
+import '../../features/ai_captions/realtime_caption_controller.dart';
 import 'free_translate.dart';
 import 'internal_audio_tap.dart';
 import 'lrclib_client.dart';
@@ -77,6 +79,7 @@ class HybridCaptionController extends ChangeNotifier {
   String _lastSubText = '';
   StreamSubscription<SpeechSegment>? _speechSub;
   final _audioTap = InternalAudioTap();
+  final _aiCaptions = RealtimeCaptionController();
   Timer? _lookAheadTimer;
   bool _sampling = false;
   final _lookAheadQueue = <LookAheadSpeechChunk>[];
@@ -311,10 +314,41 @@ class HybridCaptionController extends ChangeNotifier {
     }
   }
 
+  Future<void> onModelReady() async {
+    if (_disposed || !enabled) return;
+    await _activatePipeline();
+  }
+
   Future<void> _pollLookAhead() async {
     if (_sampling || _streamUrl.isEmpty || _isLive || _disposed) return;
     _sampling = true;
     try {
+      await ModelManagerService.instance.init();
+      if (ModelManagerService.instance.isReady) {
+        final cue = await _aiCaptions.sampleAndTranslate(
+          streamUrl: _streamUrl,
+          headers: _headers,
+          positionSec: _position.inMilliseconds / 1000.0,
+          sourceLang: sourceLang,
+          targetLang: targetLang,
+          isLive: _isLive,
+        );
+        if (!_disposed) activeLayer.value = _aiCaptions.statusText.value;
+        if (cue != null && !_disposed) {
+          speechActive.value = true;
+          _lookAheadQueue.add(LookAheadSpeechChunk(
+            startSec: cue.startSec,
+            endSec: cue.endSec,
+            hasSpeech: true,
+            text: cue.original,
+            detectedLang: cue.detectedLang,
+          ));
+        }
+        return;
+      }
+      if (!_disposed) {
+        activeLayer.value = 'Audio Tap (Unduh Model AI 32 MB di bawah)';
+      }
       final chunk = await _audioTap.sampleAhead(
         streamUrl: _streamUrl,
         headers: _headers,
@@ -355,6 +389,7 @@ class HybridCaptionController extends ChangeNotifier {
     _speechSub = null;
     unawaited(SpeechCaptionEngine.stop());
     _audioTap.stop();
+    _aiCaptions.stop();
     speechActive.value = false;
   }
 
@@ -362,6 +397,7 @@ class HybridCaptionController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _stopEngines();
+    _aiCaptions.dispose();
     currentCue.dispose();
     speechActive.dispose();
     activeLayer.dispose();

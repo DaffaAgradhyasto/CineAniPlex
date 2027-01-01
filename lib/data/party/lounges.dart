@@ -311,6 +311,7 @@ class Lounges {
 
   static void start() {
     RealtimeHub.start();
+    RealtimeHub.reconnectTick.addListener(refresh);
     Account.user.addListener(_userChanged);
     _userChanged();
   }

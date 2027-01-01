@@ -147,6 +147,7 @@ class AccountSync {
     _wsSub = null;
     _deltaTimer?.cancel();
     _deltaTimer = null;
+    RealtimeHub.reconnectTick.removeListener(_onReconnect);
     for (final t in _timers.values) {
       t.cancel();
     }
@@ -296,6 +297,8 @@ class AccountSync {
         },
       );
       RealtimeHub.start();
+      RealtimeHub.reconnectTick.removeListener(_onReconnect);
+      RealtimeHub.reconnectTick.addListener(_onReconnect);
       _wsSub = RealtimeHub.on('user:$uid').listen((e) {
         if (e.event == 'sync:bell') {
           final p = e.payload;
@@ -305,7 +308,7 @@ class AccountSync {
             return;
           }
           if (k != 'profiles' && itemProfile != _profileId && itemProfile != '_account_') return;
-          unawaited(_pollDelta()); // Incremental 1-row fetch!
+          unawaited(_pollDelta()); // Instant incremental fetch!
           return;
         }
         if (e.event != 'sync:item') return;
@@ -326,6 +329,16 @@ class AccountSync {
     }
     _unsub?.call();
     _unsub = null;
+    // Ultra-lightweight safety-net: ONLY runs if Ably doorbell WS is offline!
+    _deltaTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (RealtimeHub.ablyLive) return;
+      unawaited(_pollDelta());
+    });
+  }
+
+  static void _onReconnect() {
+    if (_paused || _user == null) return;
+    unawaited(_pollDelta());
   }
 
   static bool _pollingDelta = false;
@@ -334,7 +347,8 @@ class AccountSync {
     _pollingDelta = true;
     try {
       final pid = _profileId;
-      final since = _lastServerMs > 5000 ? _lastServerMs - 5000 : 0;
+      // 60s overlap window + client hash dedupe guarantees 0 missed updates from clock skew!
+      final since = _lastServerMs > 60000 ? _lastServerMs - 60000 : 0;
       final res = await _col.getList(perPage: 200, query: {'profile': pid, 'since': '$since'});
       for (final r in res.items) {
         final kind = r.getStringValue('kind'), key = r.getStringValue('key');
