@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/lang.dart';
+import '../../core/platform/platform_detector.dart' show PlatformDetector;
 import '../../core/platform/tizen_tv.dart';
 import '../../core/theme.dart';
 import '../../data/trackers/loopback_auth.dart';
@@ -19,16 +21,20 @@ import '../liquid.dart';
 // (An LG TV says it is Linux, and has no browser that comes back to the app: it signs in as a phone does.)
 bool get _desktop => !kIsWeb && !LinuxTv.isTv && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
 
-/// Connects AniList. On a computer it signs in through the browser and comes back
-/// by itself; AniList can also take a pasted token (the only way on phones for now).
+/// Whether the browser can hand the sign-in to the app: a computer, or an Android phone or tablet,
+/// where the app goes on listening behind the browser (an iPhone stops it there).
+bool get _comesBack => _desktop || (!kIsWeb && Platform.isAndroid && !PlatformDetector.isTV());
+
+/// Connects AniList. Through the browser it comes back by itself ([_comesBack]); a pasted token is
+/// the other way, and elsewhere the only one.
 Future<void> connectTracker(BuildContext context, TrackerId id) async {
   if (id != TrackerId.anilist) return _connectByCode(context, id);
-  final browser = _desktop && TrackerKeys.anilistClientId.isNotEmpty;
+  final browser = _comesBack && TrackerKeys.anilistClientId.isNotEmpty;
   final paste = id == TrackerId.anilist && TrackerKeys.anilistClientId.isNotEmpty;
   if (!browser && !paste) {
     showToast(
       context,
-      Text('Connect ${id.label} from CineAniPlex on a computer for now', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+      Text(tr('Connect {label} from CineAniPlex on a computer for now', {'label': id.label}), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
       icon: Icons.computer_rounded,
     );
     return;
@@ -46,7 +52,7 @@ Future<void> connectTracker(BuildContext context, TrackerId id) async {
 void _connected(BuildContext context, TrackerId id, String name) {
   showToast(
     context,
-    Text(name.isEmpty ? '${id.label} connected' : '${id.label} connected as $name', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+    ownText(name.isEmpty ? tr('{label} connected', {'label': id.label}) : tr('{label} connected as {name}', {'label': id.label, 'name': name}), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
     icon: Icons.check_circle_rounded,
   );
   importFromTracker(context, id);
@@ -104,7 +110,7 @@ class _SignInState extends State<_SignIn> {
       final name = await TrackerHub.connectAniListToken(t);
       if (mounted) Navigator.pop(context, name);
     } catch (e) {
-      if (mounted) setState(() => _error = "That token didn't work. Copy the whole thing and try again.");
+      if (mounted) setState(() => _error = tr("That token didn't work. Copy the whole thing and try again."));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -132,24 +138,24 @@ class _SignInState extends State<_SignIn> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (!_pasting) ...[
-              Text('Finish signing in in your browser. CineAniPlex picks it up by itself.', style: dim),
+              Text(tr('Finish signing in in your browser. CineAniPlex picks it up by itself.'), style: dim),
               if (_error == null) ...[
                 const SizedBox(height: 16),
                 SizedBox(height: 3, child: LinearProgressIndicator(color: CineAniPlexColors.accent, backgroundColor: CineAniPlexColors.ink.withValues(alpha: .10))),
               ],
               if (widget.paste) ...[
                 const SizedBox(height: 10),
-                TextButton(onPressed: _switchToPaste, child: const Text('Paste token or redirect URL instead')),
+                TextButton(onPressed: _switchToPaste, child: Text(tr('Paste token or redirect URL instead'))),
               ],
             ] else ...[
-              Text('Open AniList, approve CineAniPlex, then copy the token or redirect URL from your browser and paste it here.', style: dim),
+              Text(tr('Open AniList, approve CineAniPlex, then copy the token or redirect URL from your browser and paste it here.'), style: dim),
               const SizedBox(height: 10),
               Align(
-                alignment: Alignment.centerLeft,
+                alignment: AlignmentDirectional.centerStart,
                 child: TextButton.icon(
                   onPressed: () => TrackerHub.openAniListTokenPage().catchError((Object _) {}),
                   icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                  label: const Text('Open AniList'),
+                  label: Text(tr('Open AniList')),
                 ),
               ),
               const SizedBox(height: 6),
@@ -157,25 +163,25 @@ class _SignInState extends State<_SignIn> {
                 controller: _token,
                 minLines: 1,
                 maxLines: 3,
-                decoration: const InputDecoration(hintText: 'Paste token or redirect URL', isDense: true),
+                decoration: InputDecoration(hintText: tr('Paste token or redirect URL'), isDense: true),
                 onSubmitted: (_) => _usePasted(),
               ),
             ],
             if (_error != null) ...[
               const SizedBox(height: 12),
-              Text(_error!, style: const TextStyle(color: Color(0xFFFF8A8C), fontSize: 13, height: 1.4)),
+              ownText(_error!, style: const TextStyle(color: Color(0xFFFF8A8C), fontSize: 13, height: 1.4)),
             ],
           ],
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        if (!_pasting && _error != null) TextButton(onPressed: _viaBrowser, child: const Text('Try again')),
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Cancel'))),
+        if (!_pasting && _error != null) TextButton(onPressed: _viaBrowser, child: Text(tr('Try again'))),
         if (_pasting)
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: CineAniPlexColors.accent, foregroundColor: CineAniPlexColors.onAccent),
             onPressed: _busy ? null : _usePasted,
-            child: const Text('Connect', style: TextStyle(fontWeight: FontWeight.w800)),
+            child: Text(tr('Connect'), style: const TextStyle(fontWeight: FontWeight.w800)),
           ),
       ],
     );
@@ -259,11 +265,11 @@ class _DeviceCodeDialogState extends State<_DeviceCodeDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (_error != null)
-              Text(_error!, style: const TextStyle(color: Color(0xFFFF8A8C), fontSize: 13, height: 1.4))
+              ownText(_error!, style: const TextStyle(color: Color(0xFFFF8A8C), fontSize: 13, height: 1.4))
             else if (c == null)
               SizedBox(height: 3, child: LinearProgressIndicator(color: CineAniPlexColors.accent, backgroundColor: CineAniPlexColors.ink.withValues(alpha: .10)))
             else ...[
-              Text('Go to ${c.site} and enter this code. CineAniPlex connects as soon as you approve it.', style: dim),
+              Text(tr('Go to {site} and enter this code. CineAniPlex connects as soon as you approve it.', {'site': c.site}), style: dim),
               const SizedBox(height: 16),
               Center(
                 child: SelectableText(
@@ -273,8 +279,8 @@ class _DeviceCodeDialogState extends State<_DeviceCodeDialog> {
               ),
               const SizedBox(height: 6),
               Center(
-                child: Text(
-                  left > Duration.zero ? 'Expires in $mins:${secs.toString().padLeft(2, '0')}' : 'Expired',
+                child: ownText(
+                  left > Duration.zero ? tr('Expires in {mins}:{secs}', {'mins': mins, 'secs': secs.toString().padLeft(2, '0')}) : tr('Expired'),
                   style: TextStyle(color: CineAniPlexColors.textDim, fontSize: 12.5),
                 ),
               ),
@@ -286,15 +292,15 @@ class _DeviceCodeDialogState extends State<_DeviceCodeDialog> {
                   TextButton.icon(
                     onPressed: () => TrackerHub.openPage(c.url).catchError((Object _) {}),
                     icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                    label: Text('Open ${c.site}'),
+                    label: Text(tr('Open {site}', {'site': c.site})),
                   ),
                   TextButton.icon(
                     onPressed: () {
                       Clipboard.setData(ClipboardData(text: c.userCode));
-                      showToast(context, const Text('Code copied', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)), icon: Icons.copy_rounded);
+                      showToast(context, Text(tr('Code copied'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)), icon: Icons.copy_rounded);
                     },
                     icon: const Icon(Icons.copy_rounded, size: 16),
-                    label: const Text('Copy code'),
+                    label: Text(tr('Copy code')),
                   ),
                 ],
               ),
@@ -303,8 +309,8 @@ class _DeviceCodeDialogState extends State<_DeviceCodeDialog> {
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        if (_error != null) TextButton(onPressed: _start, child: const Text('Try again')),
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Cancel'))),
+        if (_error != null) TextButton(onPressed: _start, child: Text(tr('Try again'))),
       ],
     );
   }
@@ -319,5 +325,5 @@ Widget _title(TrackerId id) => Row(children: [
     TrackerId.wetrakr => Service.wetrakr,
   }, size: 34),
   const SizedBox(width: 12),
-  Expanded(child: Text('Connect ${id.label}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800))),
+  Expanded(child: Text(tr('Connect {label}', {'label': id.label}), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800))),
 ]);

@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import '../../core/lang.dart';
 import '../net.dart';
 import '../trackers/rate_gate.dart';
 import '../catalog/genre_mode.dart';
 import '../catalog/tmdb.dart' show Media;
+import 'anime_dubs.dart';
 
 export '../catalog/genre_mode.dart' show GenreMode;
 
@@ -51,6 +53,8 @@ class AniList {
 
   /// One page of anime matching [q] (30 a page; with several any-of genres, 30 for each).
   static Future<AnimeResults> browse(AnimeQuery q, {int page = 1}) async {
+    // (AniList can't tell a dubbed title: it is given the list of them, which has to be here first)
+    if (q.dubbed != null && (await AnimeDubs.load()).mal.isEmpty) throw AniListException(tr('Check your connection and try again.'));
     final r = browseRequest(q, page);
     return browseResults(q, await query(r.query, r.variables, r.pages));
   }
@@ -118,6 +122,29 @@ class AniList {
         {'ids': ids.skip(i).take(50).toList()},
       );
       out.addAll([for (final m in ((d['Page'] as Map)['media'] as List).cast<Map<String, dynamic>>()) Anime.fromJson(m)]);
+    }
+    return out;
+  }
+
+  /// The episodes of the anime [ids] that go out between [from] and [to] in Japan, in order.
+  static Future<List<({Anime anime, int episode, DateTime at})>> airing(DateTime from, DateTime to, Iterable<int> ids) async {
+    final out = <({Anime anime, int episode, DateTime at})>[];
+    if (ids.isEmpty) return out;
+    for (var page = 1; page <= 10; page++) {
+      final d = await query(
+        r'query ($from: Int, $to: Int, $page: Int, $ids: [Int]) { Page(page: $page, perPage: 50) { pageInfo { hasNextPage }'
+        r' airingSchedules(airingAt_greater: $from, airingAt_lesser: $to, mediaId_in: $ids, sort: TIME) { episode airingAt media { '
+        '$_card } } } }',
+        // (both ends leave out the second itself)
+        {'from': from.millisecondsSinceEpoch ~/ 1000 - 1, 'to': to.millisecondsSinceEpoch ~/ 1000, 'page': page, 'ids': ids.toList()},
+      );
+      final p = d['Page'] as Map;
+      for (final s in (p['airingSchedules'] as List).whereType<Map>()) {
+        if (s['media'] case final Map<String, dynamic> m) {
+          out.add((anime: Anime.fromJson(m), episode: s['episode'] as int, at: DateTime.fromMillisecondsSinceEpoch((s['airingAt'] as int) * 1000)));
+        }
+      }
+      if ((p['pageInfo'] as Map)['hasNextPage'] != true) break;
     }
     return out;
   }
@@ -243,9 +270,9 @@ class AnimeCharacter {
   }
 
   String get roleLabel => switch (role) {
-        'MAIN' => 'Main',
-        'SUPPORTING' => 'Supporting',
-        'BACKGROUND' => 'Background',
+        'MAIN' => tr('Main'),
+        'SUPPORTING' => tr('Supporting'),
+        'BACKGROUND' => trAs('Background (a small role)', 'Background'),
         _ => role,
       };
 }
@@ -387,10 +414,10 @@ class AnimeRelation {
   final Anime anime;
 
   String get label => switch (type) {
-        'SIDE_STORY' => 'Side story',
-        'SPIN_OFF' => 'Spin-off',
-        'PARENT' => 'Parent story',
-        'ALTERNATIVE' => 'Alternative',
+        'SIDE_STORY' => tr('Side story'),
+        'SPIN_OFF' => tr('Spin-off'),
+        'PARENT' => tr('Parent story'),
+        'ALTERNATIVE' => tr('Alternative'),
         _ => type[0] + type.substring(1).toLowerCase().replaceAll('_', ' '),
       };
 }
@@ -608,7 +635,8 @@ String _plain(String html) => html
 
 // ───────────────────────── Filters ─────────────────────────
 
-const animeFormats = {
+Map<String, String> get animeFormats => trAll(_animeFormats);
+const _animeFormats = {
   'TV': 'TV',
   'TV_SHORT': 'TV short',
   'MOVIE': 'Movie',
@@ -618,7 +646,8 @@ const animeFormats = {
   'MUSIC': 'Music',
 };
 
-const animeStatuses = {
+Map<String, String> get animeStatuses => trAll(_animeStatuses);
+const _animeStatuses = {
   'RELEASING': 'Airing',
   'FINISHED': 'Finished',
   'NOT_YET_RELEASED': 'Not yet aired',
@@ -626,9 +655,11 @@ const animeStatuses = {
   'CANCELLED': 'Cancelled',
 };
 
-const animeSeasons = {'WINTER': 'Winter', 'SPRING': 'Spring', 'SUMMER': 'Summer', 'FALL': 'Fall'};
+Map<String, String> get animeSeasons => trAll(_animeSeasons);
+const _animeSeasons = {'WINTER': 'Winter', 'SPRING': 'Spring', 'SUMMER': 'Summer', 'FALL': 'Fall'};
 
-const animeSources = {
+Map<String, String> get animeSources => trAll(_animeSources);
+const _animeSources = {
   'ORIGINAL': 'Original',
   'MANGA': 'Manga',
   'LIGHT_NOVEL': 'Light novel',
@@ -646,7 +677,8 @@ const animeSources = {
   'OTHER': 'Other',
 };
 
-const animeCountries = {'JP': 'Japan', 'KR': 'South Korea', 'CN': 'China', 'TW': 'Taiwan'};
+Map<String, String> get animeCountries => trAll(_animeCountries);
+const _animeCountries = {'JP': 'Japan', 'KR': 'South Korea', 'CN': 'China', 'TW': 'Taiwan'};
 
 enum AnimeSort {
   trending('Trending', ['TRENDING_DESC', 'POPULARITY_DESC']),
@@ -657,8 +689,9 @@ enum AnimeSort {
   added('Recently added', ['ID_DESC']),
   title('A–Z', ['TITLE_ROMAJI']);
 
-  const AnimeSort(this.label, this.keys);
-  final String label;
+  const AnimeSort(this._label, this.keys);
+  final String _label;
+  String get label => tr(_label);
   final List<String> keys;
 }
 
@@ -692,6 +725,7 @@ class AnimeQuery {
     this.doujin = false,
     this.adult = AdultFilter.hide,
     this.tagRank,
+    this.dubbed,
   });
 
   final String search;
@@ -721,6 +755,7 @@ class AnimeQuery {
   final bool doujin; // only unlicensed fan works
   final AdultFilter adult;
   final int? tagRank; // the picked tags must be at least this % relevant
+  final bool? dubbed; // only titles with an English dub, or only ones without
 
   static const maxEpisodes = 150, maxDuration = 170;
 
@@ -749,6 +784,7 @@ class AnimeQuery {
     bool? doujin,
     AdultFilter? adult,
     Object? tagRank = _keep,
+    Object? dubbed = _keep,
   }) =>
       AnimeQuery(
         search: search ?? this.search,
@@ -775,6 +811,7 @@ class AnimeQuery {
         doujin: doujin ?? this.doujin,
         adult: adult ?? this.adult,
         tagRank: identical(tagRank, _keep) ? this.tagRank : tagRank as int?,
+        dubbed: identical(dubbed, _keep) ? this.dubbed : dubbed as bool?,
       );
 
   /// No filters (the search, the sort and how adult titles are treated stay).
@@ -862,6 +899,7 @@ class AnimeQuery {
         if (doujin) 1,
         if (adult == AdultFilter.only) 1,
         if (tagRank != null) 1,
+        if (dubbed != null) 1,
       ].fold(0, (a, b) => a + b);
 
   /// AniList's ids for the picked streaming services, filled in by the filter panel.
@@ -907,6 +945,8 @@ class AnimeQuery {
       AdultFilter.only => true,
       AdultFilter.include => null,
     });
+    // (by MyAnimeList's ids: the list of dubs goes by them, all five thousand in one request)
+    if (dubbed case final d?) add(d ? 'idMal_in' : 'idMal_not_in', '[Int]', AnimeDubs.data.value.allMal);
     add('minimumTagRank', 'Int', tags.isEmpty && tagsNot.isEmpty ? null : tagRank);
     return out;
   }

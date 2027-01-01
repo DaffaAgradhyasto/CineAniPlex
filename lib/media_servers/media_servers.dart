@@ -12,6 +12,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:uuid/uuid.dart';
 
+import '../core/lang.dart';
 import 'models/connection.dart';
 import 'media/media_server_exceptions.dart';
 import 'media/ids.dart';
@@ -340,6 +341,21 @@ class MediaServers extends ChangeNotifier {
     return f;
   }
 
+  /// For tests: these accounts, each of whose servers is [client].
+  @visibleForTesting
+  void debugUse(List<ServerAccount> accounts, MediaServerClient client) {
+    _loading = Future.value();
+    _loaded = true;
+    _clients.clear();
+    _accounts
+      ..clear()
+      ..addAll(accounts);
+    for (final s in servers) {
+      _clients[s.key] = Future.value(client);
+    }
+    notifyListeners();
+  }
+
   /// Drops a server's client so the next look connects afresh.
   void reconnect(MediaServer s) => _clients.remove(s.key);
 
@@ -357,9 +373,9 @@ class MediaServers extends ChangeNotifier {
         try {
           best = await server.findBestWorkingConnection(clientIdentifier: clientId).first.timeout(const Duration(seconds: 30));
         } on StateError {
-          throw const MediaServerUrlException("Couldn't reach this server. Is it on?");
+          throw MediaServerUrlException(tr("Couldn't reach this server. Is it on?"));
         } on TimeoutException {
-          throw const MediaServerUrlException("Couldn't reach this server. Is it on?");
+          throw MediaServerUrlException(tr("Couldn't reach this server. Is it on?"));
         }
         final config = await PlexConfig.create(
           baseUrl: best.uri,
@@ -419,11 +435,11 @@ class MediaServers extends ChangeNotifier {
 /// A readable reason for a failed sign-in or request.
 String serverError(Object e) {
   if (e is MediaServerException) return e.display ?? e.message;
-  if (e is TimeoutException) return 'The server took too long to answer';
+  if (e is TimeoutException) return tr('The server took too long to answer');
   if (e is StateError) return e.message;
   final s = e.toString();
   if (s.contains('SocketException') || s.contains('Connection refused') || s.contains('host lookup')) {
-    return "Couldn't reach the server";
+    return tr("Couldn't reach the server");
   }
   return s.replaceFirst(RegExp(r'^[A-Za-z]*(Exception|Error): ?'), '');
 }
@@ -509,7 +525,7 @@ class JellyfinSignIn {
   /// Finds the server at [address] ("192.168.1.20", "jellyfin.example.com"…).
   Future<JellyfinServerInfo> find(String address) async {
     final input = JellyfinEndpointDiscovery.buildUserInputCandidates([address.trim()], dialect: dialect);
-    if (input.probeBaseUrls.isEmpty) throw const MediaServerUrlException("That doesn't look like a server address");
+    if (input.probeBaseUrls.isEmpty) throw MediaServerUrlException(tr("That doesn't look like a server address"));
     final auth = await _auth();
     final endpoint = await auth.raceEndpoints(
       input.probeBaseUrls,

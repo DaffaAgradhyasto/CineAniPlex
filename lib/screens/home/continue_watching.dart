@@ -10,6 +10,9 @@ import '../../core/look.dart';
 import '../../core/nav.dart' show openDetails;
 import '../../core/theme.dart';
 import '../../core/tv_theme.dart';
+import '../../data/anime/anime_dubs.dart';
+import '../../data/anime/anime_links.dart';
+import '../../data/app_settings.dart';
 import '../../data/catalog/meta_addons.dart';
 import '../../data/catalog/tmdb.dart';
 import '../../data/playback/watch_progress.dart';
@@ -18,18 +21,39 @@ import '../../dpad/dpad_reveal.dart';
 import '../../dpad/dpad_traversal.dart';
 import '../../widgets/ambient.dart';
 import '../../widgets/common.dart';
+import '../../widgets/dub_widgets.dart';
 import '../../widgets/media_rows.dart' show CardName, ShelfHeader, coverWidth, decodeWidth, tvRowGap, tvRowRoom;
 import '../../widgets/section_chrome.dart' show NetImage;
 import '../../widgets/tv.dart' show TvCard;
 import '../../widgets/watched_marks.dart';
 import 'up_next.dart';
 import '../../core/interface_scale.dart' show InterfaceScale;
+import '../../core/lang.dart';
 import '../../widgets/liquid.dart';
+import '../../widgets/in_language.dart';
+
+/// What Continue watching can be split by (Settings > Appearance > Home).
+enum ContinueKind {
+  films('Films'),
+  series('Series'),
+  anime('Anime');
+
+  const ContinueKind(this._label);
+  final String _label;
+  String get label => tr(_label);
+
+  /// (TMDB's copy of an anime is one too)
+  bool has(Media m) => this == (AnimeLinks.isAnime(m) ? anime : (m.isTv ? series : films));
+}
 
 /// "Continue watching": what's half watched, newest first, and shows whose episode was watched to
 /// the end, with the next one when it's out ("Up next"). Hidden when there's nothing.
 class ContinueWatchingRow extends StatefulWidget {
-  const ContinueWatchingRow({super.key, this.posterWidth, this.scale = 1, this.logos = true, this.names = false});
+  const ContinueWatchingRow({super.key, this.posterWidth, this.scale = 1, this.logos = true, this.names = false, this.only});
+
+  /// Only titles of this kind, with its name in the header; null: everything. The anime row has
+  /// the Sub / Dub switch beside it.
+  final ContinueKind? only;
 
   /// Poster cards this wide instead of wide ones (Settings > Appearance > Home: Posters).
   final double? posterWidth;
@@ -62,14 +86,22 @@ class _ContinueWatchingRowState extends State<ContinueWatchingRow> with Automati
     super.initState();
     // shows watched to the end: the episode after, asked for where it isn't known yet
     WatchProgress.entries.addListener(_lookUp);
+    AnimeLinks.changes.addListener(_lookUp);
     _lookUp();
   }
 
-  void _lookUp() => UpNext.lookUp(WatchProgress.entries.value);
+  void _lookUp() {
+    final all = WatchProgress.entries.value;
+    UpNext.lookUp(all);
+    // (nothing is asked for who watches no anime)
+    if (all.any((e) => AnimeLinks.could(e.media))) unawaited(AnimeLinks.load());
+    if (all.any((e) => AnimeLinks.isAnime(e.media))) unawaited(AnimeDubs.load());
+  }
 
   @override
   void dispose() {
     WatchProgress.entries.removeListener(_lookUp);
+    AnimeLinks.changes.removeListener(_lookUp);
     _scroll.dispose();
     super.dispose();
   }
@@ -86,9 +118,9 @@ class _ContinueWatchingRowState extends State<ContinueWatchingRow> with Automati
     super.build(context);
     return ValueListenableBuilder<List<WatchEntry>>(
       valueListenable: WatchProgress.entries,
-      builder: (context, all, _) => ValueListenableBuilder<int>(
-        valueListenable: UpNext.answered,
-        builder: (context, _, _) => _row(context, all),
+      builder: (context, all, _) => ListenableBuilder(
+        listenable: Listenable.merge([UpNext.answered, AnimeDubs.data, AnimeLinks.changes, AppSettings.animeAudio]),
+        builder: (context, _) => _row(context, all),
       ),
     );
   }
@@ -96,20 +128,36 @@ class _ContinueWatchingRowState extends State<ContinueWatchingRow> with Automati
   Widget _row(BuildContext context, List<WatchEntry> all) {
     final entries = <({WatchEntry entry, PlayerEpisode? next})>[];
     final shown = <String, PlayerEpisode>{};
+    // anime whose next episode is out, but not in English yet
+    final waiting = <({WatchEntry entry, PlayerEpisode next, DubWait dub})>[];
+    final only = widget.only;
+    // an anime watched from TV Shows as well as from Anime is there twice: the newest is shown
+    final had = <int>{};
     for (final e in all) {
+      if (only != null && !only.has(e.media)) continue;
+      if (!e.blank) {
+        final title = AnimeLinks.of(e.media, season: e.season, episode: e.episode);
+        if (title != null && !had.add(title.id)) continue;
+      }
       if (e.inContinue) {
         entries.add((entry: e, next: null));
         continue;
       }
       final next = UpNext.of(e) ?? (UpNext.asking(e) ? _shown[e.media.key] : null);
-      if (next == null) continue;
+      if (next == null) {
+        if (UpNext.waiting(e) case final w?) waiting.add((entry: e, next: w.next, dub: w.dub));
+        continue;
+      }
       entries.add((entry: e, next: next));
       shown[e.media.key] = next;
     }
     _shown
       ..clear()
       ..addAll(shown);
-    if (entries.isEmpty) return const SizedBox.shrink();
+    // (the anime row stays while something waits for its dub: the switch to Sub is in its header)
+    final waits = only == ContinueKind.anime && waiting.isNotEmpty;
+    final held = waits && entries.isEmpty;
+    if (entries.isEmpty && !held) return const SizedBox.shrink();
     final phone = Layout.isPhone(context);
     final tv = tvLook;
     final poster = widget.posterWidth;
@@ -124,10 +172,18 @@ class _ContinueWatchingRowState extends State<ContinueWatchingRow> with Automati
       padding: EdgeInsets.only(bottom: phone ? 30 : (tv ? 30 : 42)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         ShelfHeader(
-          title: 'Continue watching',
+          title: only == null ? tr('Continue watching') : '${tr('Continue watching')} · ${only.label}',
+          titleWidget: only != ContinueKind.anime || tvLook
+              ? null
+              : Row(children: [
+                  Flexible(child: ownText('${tr('Continue watching')} · ${only!.label}', maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  const SizedBox(width: 12),
+                  const SubDubSwitch(small: true),
+                ]),
           onPrev: phone || entries.length < 3 ? null : () => _page(-1),
           onNext: phone || entries.length < 3 ? null : () => _page(1),
         ),
+        if (!held)
         SizedBox(
           height: h + room * 2,
           child: ScrollConfiguration(
@@ -138,7 +194,7 @@ class _ContinueWatchingRowState extends State<ContinueWatchingRow> with Automati
               child: ListView.separated(
               controller: _scroll,
               scrollDirection: Axis.horizontal,
-              padding: EdgeInsets.fromLTRB(Layout.inset(context), room, phone ? 16 : 40, room),
+              padding: EdgeInsetsDirectional.fromSTEB(Layout.inset(context), room, phone ? 16 : 40, room),
               itemCount: entries.length,
               separatorBuilder: (_, _) => SizedBox(width: tv ? tvRowGap : 14),
               itemBuilder: (context, i) => SizedBox(
@@ -154,6 +210,22 @@ class _ContinueWatchingRowState extends State<ContinueWatchingRow> with Automati
             ),
           ),
         ),
+        if (waits)
+          Padding(
+            padding: EdgeInsetsDirectional.fromSTEB(Layout.inset(context), held ? 6 : 10, phone ? 16 : 40, 0),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              for (final w in waiting.take(4))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: ownText(
+                    '${w.entry.media.shown}  ·  ${dubWaitText(w.next.number, w.dub)}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13, color: CineAniPlexColors.textDim),
+                  ),
+                ),
+            ]),
+          ),
       ]),
       ),
     );
@@ -162,10 +234,10 @@ class _ContinueWatchingRowState extends State<ContinueWatchingRow> with Automati
 
 String _left(Duration d) {
   final m = (d.inSeconds / 60).ceil();
-  if (m <= 1) return 'Almost done';
-  if (m < 60) return '$m min left';
+  if (m <= 1) return tr('Almost done');
+  if (m < 60) return trn(m, '{n} min left', '{n} min left');
   final rest = m % 60;
-  return rest == 0 ? '${m ~/ 60} h left' : '${m ~/ 60} h $rest min left';
+  return rest == 0 ? tr('{n} h left', {'n': m ~/ 60}) : trn(m ~/ 60, '{n} h {rest} min left', '{n} h {rest} min left', {'rest': rest});
 }
 
 /// Backdrop and logo; a ring-shaped play button that shows how far in you are, and a glowing
@@ -289,7 +361,7 @@ class _ResumeCardState extends State<_ResumeCard> {
         children: [
           Icon(icon, size: 18, color: CineAniPlexColors.textDim),
           const SizedBox(width: 10),
-          Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          ownText(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
         ],
       ),
     );
@@ -300,9 +372,9 @@ class _ResumeCardState extends State<_ResumeCard> {
       color: CineAniPlexColors.surfaceHi,
       position: RelativeRect.fromLTRB(InterfaceScale.inApp(p).dx, InterfaceScale.inApp(p).dy, InterfaceScale.inApp(p).dx, InterfaceScale.inApp(p).dy),
       items: [
-        item('watched', Icons.check_circle_outline_rounded, 'Mark as watched'),
-        item('remove', Icons.close_rounded, 'Remove from Continue watching'),
-        item('details', Icons.info_outline_rounded, widget.entry.media.isTv ? 'Go to show' : 'Go to film'),
+        item('watched', Icons.check_circle_outline_rounded, tr('Mark as watched')),
+        item('remove', Icons.close_rounded, tr('Remove from Continue watching')),
+        item('details', Icons.info_outline_rounded, widget.entry.media.isTv ? tr('Go to show') : tr('Go to film')),
       ],
     );
     if (!mounted) return;
@@ -317,7 +389,9 @@ class _ResumeCardState extends State<_ResumeCard> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => InLanguage(media: widget.entry.media, builder: _drawn);
+
+  Widget _drawn(BuildContext context) {
     final e = widget.entry;
     final next = widget.next;
     final (season, episode, name) = next != null ? (next.season, next.number, next.name) : (e.season, e.episode, e.episodeName);
@@ -325,7 +399,7 @@ class _ResumeCardState extends State<_ResumeCard> {
         ? '${episodeLabel(season, episode)}${name == null ? '' : '  $name'}'
         : (e.media.year ?? e.media.kind);
     final fraction = next != null ? 0.0 : e.fraction;
-    final left = next != null ? 'Up next' : _left(e.left);
+    final left = next != null ? tr('Up next') : _left(e.left);
     // the poster; a wide card's backdrop (anime or addon without a banner: their cover)
     final art = widget.poster
         ? (e.media.poster() ?? e.media.backdrop('w780'))
@@ -341,7 +415,7 @@ class _ResumeCardState extends State<_ResumeCard> {
     final poster = widget.poster;
     // (part of what is pressed, outside the card's outline)
     if (tvLook) return _tvCard(context, sub: sub, left: left, art: art, fallbackArt: fallbackArt, wideArt: wideArt, fraction: fraction);
-    final below = widget.named ? CardName(title: e.media.title, detail: sub) : null;
+    final below = widget.named ? CardName(title: e.media.shown, detail: sub) : null;
     return GestureDetector(
       onLongPressStart: (d) => _menu(d.globalPosition),
       onSecondaryTapUp: (d) => _menu(d.globalPosition),
@@ -401,27 +475,27 @@ class _ResumeCardState extends State<_ResumeCard> {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                     // (with its name under the card, this line is there)
                     if (!widget.named)
-                      Text(
+                      ownText(
                         sub,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 11.5, height: 1.2, fontWeight: FontWeight.w600, color: Color(0xFFD2D2D8)),
                       ),
-                    Text(left, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, height: 1.25, fontWeight: FontWeight.w700, color: Colors.white)),
+                    ownText(left, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, height: 1.25, fontWeight: FontWeight.w700, color: Colors.white)),
                   ]),
                 )
               else
               // title art and where you are
-              Positioned(
-                left: 16,
-                right: phone ? 62 : 16,
+              PositionedDirectional(
+                start: 16,
+                end: phone ? 62 : 16,
                 bottom: 26,
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                   FutureBuilder<String?>(
                     future: widget.logo ? _logo : _noLogo,
                     builder: (context, snap) => snap.data == null
-                        ? Text(
-                            e.media.title,
+                        ? ownText(
+                            e.media.shown,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(fontSize: phone ? 16 : 18, fontWeight: FontWeight.w700, letterSpacing: -.3, color: Colors.white),
@@ -431,18 +505,18 @@ class _ResumeCardState extends State<_ResumeCard> {
                             child: CachedNetworkImage(
                               imageUrl: snap.data!,
                               fit: BoxFit.contain,
-                              alignment: Alignment.bottomLeft,
+                              alignment: AlignmentDirectional.bottomStart.resolve(Lang.direction),
                               // (never drawn wider than its box: decoded at most that wide)
                               memCacheWidth: decodeWidth(context, phone ? 130 : 170),
                               fadeInDuration: const Duration(milliseconds: 250),
-                              errorWidget: (_, _, _) => Text(e.media.title, style: const TextStyle(fontWeight: FontWeight.w700, color: Colors.white)),
+                              errorWidget: (_, _, _) => ownText(e.media.shown, style: const TextStyle(fontWeight: FontWeight.w700, color: Colors.white)),
                             ),
                           ),
                   ),
                   const SizedBox(height: 7),
                   Row(children: [
                     Flexible(
-                      child: Text(
+                      child: ownText(
                         sub,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -455,16 +529,16 @@ class _ResumeCardState extends State<_ResumeCard> {
                       margin: const EdgeInsets.symmetric(horizontal: 7),
                       decoration: BoxDecoration(color: CineAniPlexColors.textFaint, shape: BoxShape.circle),
                     ),
-                    Text(left, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Colors.white)),
+                    ownText(left, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Colors.white)),
                   ]),
                 ]),
               ),
               // play: a ring that fills with progress. Centre on hover; always there on touch
               // (a poster's top corner, above its art's title).
               if (phone && poster)
-                Positioned(right: 8, top: 8, child: _Ring(fraction: fraction, size: 32))
+                PositionedDirectional(end: 8, top: 8, child: _Ring(fraction: fraction, size: 32))
               else if (phone)
-                Positioned(right: 14, bottom: 24, child: _Ring(fraction: fraction, size: 38))
+                PositionedDirectional(end: 14, bottom: 24, child: _Ring(fraction: fraction, size: 38))
               else
                 Center(
                   child: AnimatedOpacity(
@@ -480,22 +554,28 @@ class _ResumeCardState extends State<_ResumeCard> {
                 ),
               // mark watched, remove (desktop hover)
               if (!phone)
-                Positioned(
+                PositionedDirectional(
                   top: 8,
-                  right: 8,
+                  end: 8,
                   child: AnimatedOpacity(
                     opacity: hovered ? 1 : 0,
                     duration: const Duration(milliseconds: 160),
                     child: IgnorePointer(
                       ignoring: !hovered,
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        _HoverButton(icon: Icons.check_rounded, tooltip: 'Mark as watched', onTap: _watched),
+                        _HoverButton(icon: Icons.check_rounded, tooltip: tr('Mark as watched'), onTap: _watched),
                         const SizedBox(width: 6),
-                        _HoverButton(icon: Icons.close_rounded, tooltip: 'Remove from Continue watching', onTap: _remove),
+                        _HoverButton(icon: Icons.close_rounded, tooltip: tr('Remove from Continue watching'), onTap: _remove),
                       ]),
                     ),
                   ),
                 ),
+              // an anime: whether this very episode can be heard in English
+              PositionedDirectional(
+                start: 10,
+                top: 10,
+                child: MediaDubTag(media: e.media, season: widget.next?.season ?? e.season, episode: widget.next?.number ?? e.episode, size: 10),
+              ),
               // how far in you are: a visor, clear of the card's corners
               Positioned(
                 left: 16,
@@ -552,7 +632,7 @@ extension on _ResumeCardState {
   Widget _tvCard(BuildContext context, {required String sub, required String left, required String? art, String? fallbackArt, required double fraction, bool wideArt = false}) {
     final scheme = Theme.of(context).colorScheme;
     return TvCard(
-      title: widget.entry.media.title,
+      title: widget.entry.media.shown,
       subtitle: '$sub  ·  $left',
       onTap: _play,
       onLongPress: _menu,
@@ -575,7 +655,7 @@ extension on _ResumeCardState {
             child: Container(
               height: 4,
               color: Colors.black.withValues(alpha: .5),
-              alignment: Alignment.centerLeft,
+              alignment: AlignmentDirectional.centerStart,
               child: FractionallySizedBox(widthFactor: fraction.clamp(0.0, 1.0), child: ColoredBox(color: scheme.primary, child: const SizedBox.expand())),
             ),
           ),

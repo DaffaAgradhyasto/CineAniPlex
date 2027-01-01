@@ -137,6 +137,23 @@ class MainActivity : FlutterActivity() {
       liveSpeechActive = false
       liveSpeechChannel?.invokeMethod("onUnavailable", null)
     }
+
+  private var pendingStorage: MethodChannel.Result? = null
+
+  // CineAniPlex: Download/CineAniPlex, the phone's own Download folder, where downloads can be found
+  // outside the app and stay when it is uninstalled (lib/data/downloads/download_folder.dart)
+  private fun sharedDownloads(): String =
+    java.io.File(
+      android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),
+      "CineAniPlex"
+    ).path
+
+  override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    if (requestCode != STORAGE_REQUEST) return
+    val granted = grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED
+    pendingStorage?.success(if (granted) sharedDownloads() else null)
+    pendingStorage = null
   }
 
   private fun speechIntent(prompt: String?): Intent =
@@ -790,6 +807,22 @@ class MainActivity : FlutterActivity() {
 
     // CineAniPlex: a subtitle file, book, or media item from Gallery (Photo Picker) or Files.
     MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cineaniplex/files").setMethodCallHandler { call, result ->
+      // "sharedDownloads": Download/CineAniPlex on phones/tablets (Android 10 asks once)
+      if (call.method == "sharedDownloads") {
+        val permission = android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+        if (android.os.Build.VERSION.SDK_INT >= 30 ||
+          checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+          result.success(sharedDownloads())
+        } else if (call.argument<Boolean>("ask") == true) {
+          pendingStorage?.success(null)
+          pendingStorage = result
+          requestPermissions(arrayOf(permission), STORAGE_REQUEST)
+        } else {
+          result.success(null)
+        }
+        return@setMethodCallHandler
+      }
       val isGallery = call.method == "pickGalleryImage" || call.method == "pickGalleryMedia"
       val isMedia = isGallery || call.method == "pickMedia" || call.method == "pickImage"
       if (call.method != "pickSubtitle" && call.method != "pickBook" && !isMedia) {
@@ -1186,6 +1219,7 @@ class MainActivity : FlutterActivity() {
 
     private const val VOICE_REQUEST = 7301
     private const val FILE_REQUEST = 7302
+    private const val STORAGE_REQUEST = 7303
     private const val MAX_PICKED_BYTES = 20L shl 20
     private const val MAX_MEDIA_BYTES = 18L shl 20
     private const val MAX_BOOK_BYTES = 400L shl 20

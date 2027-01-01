@@ -78,6 +78,12 @@ class DpadRailState extends State<DpadRail> {
   /// sideways move off the rail returns to when nothing is in line with the item left.
   FocusNode? enteredFrom;
 
+  /// The rail this one is in, if any.
+  DpadRailState? get around {
+    final found = context.getInheritedWidgetOfExactType<_RailMarker>()?.rail;
+    return found != null && found.mounted ? found : null;
+  }
+
   @override
   Widget build(BuildContext context) => _RailMarker(rail: this, child: widget.child);
 }
@@ -283,6 +289,14 @@ abstract final class Dpad {
     return firstStop(scope);
   }
 
+  /// Whether [node] stands in something laid out from right to left (Arabic): what is first in a
+  /// row is then its right-most, and Left goes on.
+  static bool _fromRight(FocusNode node) {
+    final context = node.context;
+    return context != null && context.mounted && context.getInheritedWidgetOfExactType<Directionality>()?.textDirection == TextDirection.rtl;
+  }
+
+  /// (the top right one, where that is where a page starts)
   static FocusNode? _topLeft(Iterable<FocusNode> stops, FocusScopeNode scope, Rect? window) {
     FocusNode? best;
     for (final n in stops) {
@@ -297,7 +311,7 @@ abstract final class Dpad {
       final b = best.rect;
       // "the same line" has some give: buttons in one row are rarely pixel-aligned
       final sameLine = (r.top - b.top).abs() < math.min(r.height, b.height) / 2;
-      if (sameLine ? r.left < b.left : r.top < b.top) best = n;
+      if (sameLine ? (_fromRight(n) ? r.right > b.right : r.left < b.left) : r.top < b.top) best = n;
     }
     return best;
   }
@@ -415,7 +429,8 @@ abstract final class Dpad {
   /// Moves focus off [node] to whatever is next to it: below, else above, else beside. For
   /// Back in a text box (stop typing, stay on the page). False when it is alone.
   static bool stepOut(FocusNode node) {
-    for (final d in const [TraversalDirection.down, TraversalDirection.up, TraversalDirection.right, TraversalDirection.left]) {
+    final back = _fromRight(node);
+    for (final d in [TraversalDirection.down, TraversalDirection.up, back ? TraversalDirection.left : TraversalDirection.right, back ? TraversalDirection.right : TraversalDirection.left]) {
       final scope = node.nearestScope;
       final target = scope == null ? null : _target(node, d, scope);
       if (target != null) {
@@ -744,15 +759,19 @@ abstract final class Dpad {
     final outer = _container(from, scope);
     final rail = here.rail;
 
+    // (Left, where the row is laid out from right to left; and Right is back out)
+    final fromRight = horizontal && _fromRight(from);
+    final onward = fromRight ? TraversalDirection.left : TraversalDirection.right;
+
     // Into the controls inside this one: Right from a list row steps onto its first button
     // (or onto the one it says it starts on: the Play button of a player's tile).
-    if (stepIn && direction == TraversalDirection.right) {
+    if (stepIn && direction == onward) {
       final inside = [for (final s in all) if (identical(_container(s.node, scope), from)) s];
       if (inside.isNotEmpty) {
         for (final s in inside) {
           if (_startsWithin(s.node, from)) return s.node;
         }
-        inside.sort((a, b) => a.rect.left.compareTo(b.rect.left));
+        inside.sort((a, b) => fromRight ? b.rect.right.compareTo(a.rect.right) : a.rect.left.compareTo(b.rect.left));
         return inside.first.node;
       }
     }
@@ -762,7 +781,7 @@ abstract final class Dpad {
       final siblings = [for (final s in all) if (identical(_container(s.node, scope), outer)) s];
       final best = _best(here.rect, siblings, direction, beamOnly: true);
       if (best != null) return best.node;
-      if (direction == TraversalDirection.left) return outer;
+      if (direction != onward) return outer;
       // off the last one: carry on from the control we are inside (and not back into it)
       return _target(outer, direction, scope, stepIn: false);
     }
@@ -781,7 +800,29 @@ abstract final class Dpad {
       candidates = candidates.where((s) => !identical(s.node, outer) && !_isAncestor(outer, s.node));
     }
 
-    if (rail != null && _isAlong(rail.widget.axis, direction)) {
+    // Up and down a column: line by line. A line may be a small row of its own (a menu's
+    // choices, a - and a +), and those are the column's lines as much as its plain rows: taken
+    // for another rail's, they were passed over from the rows around them (a TV player's Box and
+    // Channels, 2027-01-01). Whichever end of the line its controls are at, it is the next line.
+    final column = horizontal ? null : _columnOf(rail);
+    _Stop? inColumn;
+    if (column != null) {
+      final lines = [
+        for (final s in candidates)
+          if (_isIn(s.rail, column) &&
+              (identical(s.rail, column) || _container(s.node, scope) == null) &&
+              (identical(rail, column) || !identical(s.rail, rail) || !_sameLine(here.rect, s.rect, rail!.widget.axis)))
+            identical(s.rail, column) || identical(s.rail, rail) ? s : _Stop.at(s.node, _acrossRail(s)),
+      ];
+      final next = _best(here.rect, lines, direction, beamOnly: false);
+      if (next != null) {
+        final own = _Stop(next.node);
+        if (identical(own.rail, column) || identical(own.rail, rail)) return next.node;
+        inColumn = own; // (a small row: come into it as into any row, below)
+      }
+    }
+
+    if (inColumn == null && rail != null && _isAlong(rail.widget.axis, direction)) {
       // along a rail: its own items first, and never another rail's
       final own = [for (final s in candidates) if (identical(s.rail, rail)) s];
       final best = _best(here.rect, own, direction, beamOnly: false);
@@ -817,8 +858,8 @@ abstract final class Dpad {
         !_beamsOverlap(here.rect, _railBox(s.rail!) ?? s.rect, direction);
     final top = [for (final s in candidates) if (_container(s.node, scope) == null && !listBeside(s)) s];
     final nested = [for (final s in candidates) if (_container(s.node, scope) != null) s];
-    _Stop? best;
-    if (outer != null && !horizontal) best = _best(here.rect, nested, direction, beamOnly: true);
+    var best = inColumn;
+    if (best == null && outer != null && !horizontal) best = _best(here.rect, nested, direction, beamOnly: true);
     _Stop asLine(_Stop s) {
       final r = s.rail;
       if (horizontal || r == null || !r.widget.wholeLine || identical(r, rail)) return s;
@@ -911,6 +952,23 @@ abstract final class Dpad {
   static Rect? _railBox(DpadRailState rail) {
     final box = rail.context.findRenderObject();
     return box is RenderBox && box.hasSize && box.attached ? MatrixUtils.transformRect(box.getTransformTo(null), Offset.zero & box.size) : null;
+  }
+
+  /// The column [rail] is, or is a line of; null when it is neither.
+  static DpadRailState? _columnOf(DpadRailState? rail) {
+    for (var r = rail; r != null; r = r.around) {
+      if (r.widget.axis == Axis.vertical) return r;
+    }
+    return null;
+  }
+
+  /// Whether [rail] is [column] or a row inside it (and not of a column further in).
+  static bool _isIn(DpadRailState? rail, DpadRailState column) => rail != null && identical(_columnOf(rail), column);
+
+  /// [s] as tall as it is, and as wide as the row it is in.
+  static Rect _acrossRail(_Stop s) {
+    final box = _railBox(s.rail!);
+    return box == null ? s.rect : Rect.fromLTRB(box.left, s.rect.top, box.right, s.rect.bottom);
   }
 
   /// Whether [a] and [b] sit on one line of a rail that runs along [axis].

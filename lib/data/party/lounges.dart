@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:pocketbase/pocketbase.dart';
 
+import '../../core/lang.dart';
 import '../account/account.dart';
 import 'chat_quote.dart';
 import 'realtime_hub.dart';
@@ -60,7 +61,7 @@ class Lounge {
 
   bool get joined => role.isNotEmpty;
   bool get full => size >= limit;
-  String get topicName => loungeTopics[topic] ?? 'Other';
+  String get topicName => tr(loungeTopics[topic] ?? 'Other');
 
   factory Lounge.fromJson(Map<String, dynamic> j) => Lounge(
     id: j['id'] as String? ?? '',

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../../core/lang.dart';
 import '../net.dart';
 import '../sources/addons.dart';
 import '../sources/plugins/plugin_catalogs.dart';
@@ -329,15 +330,15 @@ abstract final class MetaAddons {
 
   /// What a catalog of [type] lists, for headings: Movies, Series, Anime, Channels…
   static String typeLabel(String type) => switch (type) {
-    'movie' => 'Movies',
-    'series' => 'Series',
-    'anime' => 'Anime',
-    'shorts' || 'short' => 'Shorts',
-    'channel' => 'Channels',
-    'tv' => 'TV channels',
-    'other' => 'Videos',
-    'collections' || 'collection' => 'Collections',
-    '' => 'Titles',
+    'movie' => tr('Movies'),
+    'series' => tr('Series'),
+    'anime' => tr('Anime'),
+    'shorts' || 'short' => tr('Shorts'),
+    'channel' => tr('Channels'),
+    'tv' => tr('TV channels'),
+    'other' => tr('Videos'),
+    'collections' || 'collection' => tr('Collections'),
+    '' => tr('Titles'),
     _ => '${type[0].toUpperCase()}${type.substring(1)}',
   };
 
@@ -536,7 +537,23 @@ abstract final class MetaAddons {
     }
 
     final genres = <String>{...strings(raw['genres']), ...strings(raw['genre'])}.toList();
-    final cast = either(raw['cast'], 'cast');
+    // the cast with faces and roles where the addon gives them (`app_extras`), else their names
+    // (TMDB's own pictures by their path alone: the page asks for the size it draws, not the original)
+    String? face(Object? v) => RegExp(r'^https?://image\.tmdb\.org/t/p/\w+(/[^/?]+)$').firstMatch('${v ?? ''}')?.group(1) ?? _http(v);
+    final extras = raw['app_extras'] is Map ? (raw['app_extras'] as Map)['cast'] : null;
+    final faces = [
+      for (final c in extras is List ? extras : const [])
+        if (c is Map && '${c['name'] ?? ''}'.trim().isNotEmpty)
+          CastMember(0, '${c['name']}'.trim(), '${c['character'] ?? ''}'.trim(), face(c['photo']), person: c['person'] is String ? c['person'] as String : null),
+    ];
+    final cast = faces.isNotEmpty ? faces : [for (final c in either(raw['cast'], 'cast')) CastMember(0, c, '', null)];
+    // titles like it (an extension's own)
+    final alike = <String, Media>{};
+    for (final r in raw['recommendations'] is List ? raw['recommendations'] as List : const []) {
+      if (media(r, type: kind, from: from) case final x? when x.key != base.key) alike.putIfAbsent(x.key, () => x);
+    }
+    final airing = raw['nextAiring'] is Map ? raw['nextAiring'] as Map : const {};
+    final airs = DateTime.tryParse('${airing['at'] ?? ''}');
     final seasonsOf = <int, List<AddonVideo>>{};
     for (final v in parted ? const <AddonVideo>[] : videos) {
       (seasonsOf[v.season] ??= []).add(v);
@@ -577,9 +594,11 @@ abstract final class MetaAddons {
       language: language.isEmpty ? null : language,
       seasonCount: tv && numbers.any((n) => n > 0) ? numbers.where((n) => n > 0).length : null,
       episodeCount: tv && videos.isNotEmpty ? videos.length : null,
-      cast: [for (final c in cast.take(24)) CastMember(0, c, '', null)],
+      cast: cast.take(24).toList(),
       seasons: seasons,
       videos: trailers.values.take(12).toList(),
+      recommendations: alike.values.take(30).toList(),
+      nextEpisode: airs != null && airing['episode'] is int ? (episode: airing['episode'] as int, at: airs.toLocal()) : null,
       parts: parts,
     );
     final imdb = '${raw['imdb_id'] ?? ''}';

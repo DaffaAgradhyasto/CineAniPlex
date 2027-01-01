@@ -20,6 +20,15 @@ import UIKit
       MpvLog.error("Failed to configure the audio session: \(error)")
     }
     application.beginReceivingRemoteControlEvents()
+    // 256 open files (connections included) are too few when asking every source at once.
+    var limit = rlimit()
+    if getrlimit(RLIMIT_NOFILE, &limit) == 0 {
+      let wanted = min(rlim_t(4096), limit.rlim_max)
+      if limit.rlim_cur < wanted {
+        limit.rlim_cur = wanted
+        _ = setrlimit(RLIMIT_NOFILE, &limit)
+      }
+    }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 

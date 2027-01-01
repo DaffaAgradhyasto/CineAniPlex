@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../../core/lang.dart';
 import '../../core/platform/apple_tv.dart';
 import '../../core/platform/tizen_tv.dart';
 import '../../core/platform/webos.dart';
@@ -192,8 +193,8 @@ class PartyAlerts {
       return;
     }
     if (!_android || !_notesReady) play(PartySound.message);
-    final room = Rooms.mine.value?.name ?? 'your room';
-    await _notify('room'.hashCode & 0x7fffffff, '${m.name} in $room', m.body, 'room');
+    final room = Rooms.mine.value?.name ?? tr('your room');
+    await _notify('room'.hashCode & 0x7fffffff, tr('{name} in {room}', {'name': m.name, 'room': room}), m.body, 'room');
     _flash();
   }
 
@@ -211,7 +212,7 @@ class PartyAlerts {
       return;
     }
     if (!_android || !_notesReady) play(PartySound.message);
-    await _notify('lounge:${n.placeId}'.hashCode & 0x7fffffff, '${m.name} replied in ${n.placeName}', m.body, 'lounge:${n.placeId}');
+    await _notify('lounge:${n.placeId}'.hashCode & 0x7fffffff, tr('{name} replied in {placeName}', {'name': m.name, 'placeName': n.placeName}), m.body, 'lounge:${n.placeId}');
     _flash();
   }
 
@@ -226,7 +227,7 @@ class PartyAlerts {
           iOS: DarwinInitializationSettings(requestAlertPermission: false, requestBadgePermission: false, requestSoundPermission: false),
           macOS: DarwinInitializationSettings(requestAlertPermission: false, requestBadgePermission: false, requestSoundPermission: false),
           // Linux: without this the plugin refuses to start and there are no notifications at all
-          linux: LinuxInitializationSettings(defaultActionName: 'Open'),
+          linux: LinuxInitializationSettings(defaultActionName: tr('Open')),
         ),
         onDidReceiveNotificationResponse: (r) => _open(r.payload),
       );
@@ -256,15 +257,15 @@ class PartyAlerts {
         body: body.replaceAll('\n', ' '),
         payload: payload,
         notificationDetails: NotificationDetails(
-          android: const AndroidNotificationDetails(
+          android: AndroidNotificationDetails(
             'cineaniplex_messages',
-            'Messages',
-            channelDescription: 'Direct messages and room chat in Party',
+            tr('Messages'),
+            channelDescription: tr('Direct messages and room chat in Party'),
             importance: Importance.high,
             priority: Priority.high,
             icon: 'ic_notification',
-            color: Color(0xFF7C5CFF),
-            sound: RawResourceAndroidNotificationSound('cineaniplex_message'),
+            color: const Color(0xFF7C5CFF),
+            sound: const RawResourceAndroidNotificationSound('cineaniplex_message'),
             category: AndroidNotificationCategory.message,
           ),
           windows: WindowsNotificationDetails(audio: WindowsNotificationAudio.silent()),
@@ -333,7 +334,7 @@ class PartyAlerts {
       final px = await img.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
       img.dispose();
       if (px == null || _badge != n) return;
-      await _taskbar.invokeMethod<void>('badge', {'w': size, 'h': size, 'rgba': px.buffer.asUint8List(), 'label': '$n unread'});
+      await _taskbar.invokeMethod<void>('badge', {'w': size, 'h': size, 'rgba': px.buffer.asUint8List(), 'label': tr('{n} unread', {'n': n})});
     } catch (_) {}
   }
 }

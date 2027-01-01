@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../core/lang.dart';
 import '../../data/app_settings.dart';
 import '../../data/sources/addons.dart' show Addon;
 
@@ -10,9 +11,11 @@ enum HomeCards {
   backdrops('Backdrops', 'Every card a wide backdrop picture, all one size'),
   mixed('Mixed', "Rows take turns between posters and backdrops, your addons' rows too");
 
-  const HomeCards(this.label, this.blurb);
-  final String label;
-  final String blurb;
+  const HomeCards(this._label, this._blurb);
+  final String _label;
+  String get label => tr(_label);
+  final String _blurb;
+  String get blurb => tr(_blurb);
 }
 
 /// How big Home's cards are drawn: [scale] times the size the screen gives them.
@@ -21,8 +24,9 @@ enum HomeCardSize {
   standard('Standard', 1),
   larger('Larger', 1.2);
 
-  const HomeCardSize(this.label, this.scale);
-  final String label;
+  const HomeCardSize(this._label, this.scale);
+  final String _label;
+  String get label => tr(_label);
   final double scale;
 }
 
@@ -40,6 +44,9 @@ abstract final class HomeLook {
 
   /// "Explore genres" and each addon's "More from" cards.
   static bool get categories => AppSettings.homeCategories.value;
+
+  /// Continue watching as a row each for films, series and anime.
+  static bool get continueKinds => AppSettings.homeContinueKinds.value;
 
   /// Backdrop cards show the title's logo art; false: its name.
   static bool get logos => AppSettings.homeLogos.value;
@@ -65,6 +72,7 @@ abstract final class HomeLook {
     AppSettings.homeCardSize,
     AppSettings.homeHero,
     AppSettings.homeCategories,
+    AppSettings.homeContinueKinds,
     AppSettings.homeLogos,
     AppSettings.homeNames,
   ]);

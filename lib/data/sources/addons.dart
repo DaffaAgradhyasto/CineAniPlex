@@ -3,7 +3,11 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../../core/lang.dart';
+import '../../core/platform/platform_detector.dart' show PlatformDetector;
+import '../../core/platform/tizen_tv.dart' show LinuxTv;
 import '../anime/anilist.dart';
+import '../anime/anime_tmdb.dart';
 import '../app_settings.dart';
 import 'badges.dart';
 import 'debrid/utils/parse_torrent_title.dart';
@@ -14,6 +18,9 @@ import '../usenet/usenet_play.dart' show UsenetFallback;
 import '../usenet/usenet_release.dart' show UsenetReleases;
 import '../usenet/usenet_search.dart' show UsenetSearch;
 import '../usenet/usenet_sources.dart' show UsenetSourcesStore;
+import 'cloudstream/cs_find.dart' show csAgent;
+import 'cloudstream/cs_host.dart';
+import 'cloudstream/cs_repo.dart';
 import 'plugins/js_plugins.dart';
 import 'plugins/plugin_catalogs.dart';
 import '../net.dart';
@@ -163,6 +170,9 @@ class Addon {
     this.browse,
     this.comicsOff = const [],
     this.novelsOff = const [],
+    this.adultOn = const [],
+    this.picked = const [],
+    this.cloudstream = false,
     this.catalogsOff = const [],
     this.adult = false,
   });
@@ -218,6 +228,22 @@ class Addon {
 
   /// A plugin repository's Light Novel plugins you turned off in the Novels section.
   final List<String> novelsOff;
+
+  /// A plugin repository's 18+ plugins you turned on. Each starts off, also in a repository added
+  /// before this was kept, or one its maker adds later (a pack of every scraper there is put ten
+  /// porn sites on Discover and Home as soon as it was added, 2026-12-29).
+  final List<String> adultOn;
+
+  /// A CloudStream repository (cloudstream/cs_repo.dart), and the extensions of it you picked: only
+  /// those are downloaded and asked for anything.
+  final bool cloudstream;
+  final List<String> picked;
+
+  /// Plugin [p] of this repository is on: its catalogs show, and an 18+ one is asked for videos.
+  bool pluginOn(PluginEntry p) => p.cs != null
+      ? picked.contains(p.id)
+      : (!p.isAdult || adultOn.contains(p.id)) &&
+      (p.comic ? !comicsOff.contains(p.id) : p.novel ? !novelsOff.contains(p.id) : browse?.contains(p.id) ?? true);
 
   /// Its catalogs you turned off (Settings > Addons, "Rows on Home"), by [catalogKey]: they leave
   /// Home and Discover, and the next ones take their place. A plugin repository's are picked by
@@ -303,7 +329,7 @@ class Addon {
     name: 'Knaben',
     description: 'Built in. Finds torrents for films and shows on Knaben, a torrent search engine. They play with P2P streaming or your debrid service.',
     streams: true,
-    streamTypes: ['movie', 'series'],
+    streamTypes: const ['movie', 'series'],
   );
 
   /// CineAniPlex's own catalog and details: Home, Discover, the details pages and search come from
@@ -314,7 +340,7 @@ class Addon {
     name: 'TMDB',
     description: 'Built in. Home, Discover, details and search from The Movie Database. Turn it off to browse only your metadata addons.',
     meta: true,
-    metaTypes: ['movie', 'series'],
+    metaTypes: const ['movie', 'series'],
   );
 
   /// CineAniPlex's own Usenet source: your Newznab indexers searched from this device, and what they
@@ -326,7 +352,7 @@ class Addon {
     name: 'Usenet',
     description: 'Built in. Searches your own Newznab indexers and plays what they find from your own Usenet providers, straight from this device. Set it up in Settings > Sources > Usenet.',
     streams: true,
-    streamTypes: ['movie', 'series'],
+    streamTypes: const ['movie', 'series'],
   );
 
   /// Every built-in addon, in the order a fresh install lists them (after your own).
@@ -359,6 +385,9 @@ class Addon {
     catalogsOff: catalogsOff ?? this.catalogsOff,
     comicsOff: comicsOff,
     novelsOff: novelsOff,
+    adultOn: adultOn,
+    picked: picked,
+    cloudstream: cloudstream,
     adult: adult,
   );
 
@@ -370,9 +399,18 @@ class Addon {
     List<String>? browse,
     List<String> comicsOff = const [],
     List<String> novelsOff = const [],
+    List<String> adultOn = const [],
+    List<String> picked = const [],
   }) {
-    final on = browse ?? [for (final p in r.plugins) if (!p.vega && !p.comic && !p.novel && p.catalogs.isNotEmpty) p.id];
-    final videoPlugins = [for (final p in r.plugins) if (!p.comic && !p.novel) p];
+    final cs = r.plugins.any((p) => p.cs != null);
+    // (of a CloudStream repository only what you picked counts, and its rows start off)
+    if (cs) {
+      r = PluginRepoInfo(url: r.url, name: r.name, plugins: [for (final p in r.plugins) if (picked.contains(p.id) && !p.cs!.down) p]);
+      browse ??= const [];
+      adultOn = [for (final p in r.plugins) if (p.isAdult) p.id];
+    }
+    final on = browse ?? [for (final p in r.plugins) if (!p.isAdult && !p.vega && !p.comic && !p.novel && p.catalogs.isNotEmpty) p.id];
+    final videoPlugins = [for (final p in r.plugins) if (!p.comic && !p.novel && !(p.types.length == 1 && p.types.first == 'live')) p];
     final hasVideo = videoPlugins.isNotEmpty;
     final derivedTypes = <String>{};
     final allAnimePlugins =
@@ -407,7 +445,7 @@ class Addon {
       manifestUrl: r.url,
       id: 'plugins.${PluginRepos.repoKey(r.url)}',
       name: r.name,
-      description: pluginsAbout(r.plugins),
+      description: cs && r.plugins.isEmpty ? tr('A CloudStream repository. Pick the extensions you want from it.') : pluginsAbout(r.plugins),
       streams: hasVideo,
       streamTypes: !hasVideo
           ? const []
@@ -416,15 +454,18 @@ class Addon {
       // (comic and novel plugins belong in Manga / Novels instead)
       catalogs: [
         for (final p in r.plugins)
-          if (on.contains(p.id) && !p.comic && !p.novel)
+          if (on.contains(p.id) && !p.comic && !p.novel && (!p.isAdult || adultOn.contains(p.id)))
             for (final c in p.catalogs) PluginCatalogs.addonCatalog(p, c),
       ],
       // (its titles' details stay, with their catalogs off: they are in your history)
       meta: r.plugins.any((p) => p.catalogs.isNotEmpty && !p.comic && !p.novel),
-      metaPrefixes: hasVideo ? [PluginCatalogs.prefix(r.url)] : const [],
+      metaPrefixes: hasVideo || cs ? [PluginCatalogs.prefix(r.url)] : const [],
       browse: on,
       comicsOff: comicsOff,
       novelsOff: novelsOff,
+      adultOn: cs ? const [] : adultOn,
+      picked: picked,
+      cloudstream: cs,
       adult: Addons.isAdultRepo('${r.name} ${r.url}') ||
           (videoPlugins.isNotEmpty && videoPlugins.every((p) => p.isAdult)),
     );
@@ -434,7 +475,9 @@ class Addon {
   static String pluginsAbout(List<PluginEntry> l) {
     final names = l.map((p) => p.name).toList();
     final shown = names.take(3).join(', ');
-    return '${l.length} plugin${l.length == 1 ? '' : 's'}: $shown${names.length > 3 ? ' and ${names.length - 3} more' : ''}';
+    return names.length > 3
+        ? trn(l.length, '{n} plugin: {names} and {more} more', '{n} plugins: {names} and {more} more', {'names': shown, 'more': names.length - 3})
+        : trn(l.length, '{n} plugin: {names}', '{n} plugins: {names}', {'names': shown});
   }
 
   /// From a manifest (https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/api/responses/manifest.md).
@@ -497,6 +540,9 @@ class Addon {
     'pb': ?browse,
     if (comicsOff.isNotEmpty) 'co': comicsOff,
     if (novelsOff.isNotEmpty) 'no': novelsOff,
+    if (adultOn.isNotEmpty) 'ao': adultOn,
+    if (cloudstream) 'cs': true,
+    if (picked.isNotEmpty) 'pk': picked,
     if (catalogsOff.isNotEmpty) 'cf': catalogsOff,
     if (adult) 'ad': true,
   };
@@ -529,6 +575,9 @@ class Addon {
         browse: j['pb'] is List ? [for (final x in j['pb'] as List) '$x'] : null,
         comicsOff: l('co'),
         novelsOff: l('no'),
+        adultOn: l('ao'),
+        cloudstream: j['cs'] == true,
+        picked: l('pk'),
         catalogsOff: l('cf'),
         adult: j['ad'] == true,
       );
@@ -564,6 +613,7 @@ class AddonTarget {
     this.season,
     this.episode,
     this.anime = false,
+    this.from,
     this.title,
     this.year,
     this.raw,
@@ -581,6 +631,9 @@ class AddonTarget {
   final int? season;
   final int? episode; // anime: counted straight through
   final bool anime;
+
+  /// The AniList title it was opened from: plugins look titles up by name.
+  final Anime? from;
 
   /// Its name and year, for the built-in source, which searches by title (Stremio addons go
   /// by the ids above). Not set for anime.
@@ -625,7 +678,7 @@ class AddonTarget {
         inlineFrom: inlineFrom,
       );
     }
-    return AddonTarget(type: type, imdb: imdb, tmdb: tmdb, kitsu: kitsu, season: season, episode: episode, anime: anime, title: title, year: year);
+    return AddonTarget(type: type, imdb: imdb, tmdb: tmdb, kitsu: kitsu, season: season, episode: episode, anime: anime, from: from, title: title, year: year);
   }
 
   /// The id [prefixes] understands (an addon that names none takes IMDb ids), or null.
@@ -1072,6 +1125,9 @@ class AddonStream {
   late final String? release = filename ??
       text.split('\n').skip(1).map((l) => l.trim()).where((l) => RegExp(r'\S+[.\s]\S+').hasMatch(l) && l.length > 12 && !l.contains('👤')).firstOrNull;
 
+  /// Its site gets [headers] and nothing more: a CloudStream extension says all it wants.
+  bool get exactHeaders => plugin?.cs == true && url.isNotEmpty;
+
   /// The playable source for the player: the addon's own name as the server.
   StreamSource toSource() => StreamSource(
     url: url,
@@ -1125,7 +1181,7 @@ class AutoplayStep {
   bool matches(AddonStream s) =>
       (quality == null || s.bucket == quality) && (audio == null || (s.audio ?? '').contains(audio!)) && (channels == null || s.channels == channels);
 
-  String get label => quality == null && audio == null && channels == null ? 'Anything' : [?quality, ?audio, ?channels].join(' · ');
+  String get label => quality == null && audio == null && channels == null ? tr('Anything') : [?quality, ?audio, ?channels].join(' · ');
 
   Map<String, String> toJson() => {'q': ?quality, 'a': ?audio, 'c': ?channels};
 
@@ -1293,12 +1349,14 @@ class Addons {
       if (!a.plugins) continue;
       final info = await PluginRepos.local(a.manifestUrl);
       if (info == null) continue;
-      final rebuilt = Addon.ofPlugins(info, browse: a.browse, comicsOff: a.comicsOff, novelsOff: a.novelsOff)
+      final rebuilt = Addon.ofPlugins(info, browse: a.browse, comicsOff: a.comicsOff, novelsOff: a.novelsOff, adultOn: a.adultOn, picked: a.picked)
           .copyWith(enabled: a.enabled, catalogsOff: a.catalogsOff);
       final sameTypes =
           rebuilt.streamTypes.length == a.streamTypes.length &&
           rebuilt.streamTypes.every((t) => a.streamTypes.contains(t));
-      if (!sameTypes || rebuilt.streams != a.streams || rebuilt.meta != a.meta) {
+      // (a repository added before its 18+ plugins started off: their catalogs leave)
+      final sameCatalogs = listEquals([for (final c in rebuilt.catalogs) Addon.catalogKey(c)], [for (final c in a.catalogs) Addon.catalogKey(c)]);
+      if (!sameTypes || !sameCatalogs || rebuilt.streams != a.streams || rebuilt.meta != a.meta) {
         cur[i] = rebuilt;
         changed = true;
       }
@@ -1323,7 +1381,7 @@ class Addons {
             try {
               // a plugin repository: its plugins whose version changed are downloaded again
               fresh[a.manifestUrl] = a.plugins
-                  ? Addon.ofPlugins(await PluginRepos.install(a.manifestUrl), browse: a.browse, comicsOff: a.comicsOff, novelsOff: a.novelsOff)
+                  ? Addon.ofPlugins(await PluginRepos.install(a.manifestUrl), browse: a.browse, comicsOff: a.comicsOff, novelsOff: a.novelsOff, adultOn: a.adultOn, picked: a.picked)
                   : Addon.fromManifest(a.manifestUrl, await _manifest(a.manifestUrl));
               _setHealth(a.manifestUrl, AddonHealth.ok);
             } catch (_) {
@@ -1397,8 +1455,7 @@ class Addons {
     for (final a in list.value)
       if (a.enabled &&
           a.streams &&
-          (a.manifestUrl != Addon.usenet.manifestUrl || usenetReady) &&
-          (!AppSettings.userSourcesOnly.value || a.manifestUrl != Addon.knaben.manifestUrl))
+          (a.manifestUrl != Addon.usenet.manifestUrl || usenetReady))
         a,
   ];
 
@@ -1445,9 +1502,11 @@ class Addons {
   }
 
   static Future<Addon> install(String input) async {
-    final given = normalizeRepoUrl(input);
+    // (a CloudStream repository's own kinds of link, and its short codes)
+    final given = normalizeRepoUrl(await csResolve(input) ?? input);
+    final said = given.startsWith('http') && csRepoLink(input) != null || csShortCode(input) != null;
     // a .json link is read as it is: a plugin repository, or a Stremio manifest
-    if (given.startsWith('http') && RegExp(r'\.json(\?|#|$)').hasMatch(given)) {
+    if (given.startsWith('http') && (said || RegExp(r'\.json(\?|#|$)').hasMatch(given))) {
       Object? j;
       String? text;
       try {
@@ -1456,8 +1515,8 @@ class Addons {
       } catch (e) {
         if (!given.endsWith('/manifest.json')) {
           throw e is HttpError && (e.status == 404 || e.status == 410)
-              ? "That link is gone (404): the file was deleted or moved."
-              : "Couldn't read that link. Check it (a repo.json, or an addon's manifest.json).";
+              ? tr('That link is gone (404): the file was deleted or moved.')
+              : tr("Couldn't read that link. Check it (a repo.json, or an addon's manifest.json).");
         }
       }
       if (isPluginRepo(j)) return _installPlugins(given, text!);
@@ -1467,14 +1526,14 @@ class Addons {
     try {
       j = await _manifest(url);
     } catch (_) {
-      throw "Couldn't read that addon. Check the link (it ends in manifest.json).";
+      throw tr("Couldn't read that addon. Check the link (it ends in manifest.json).");
     }
     final a = Addon.fromManifest(url, j);
     if ((j['behaviorHints'] is Map) && (j['behaviorHints'] as Map)['configurationRequired'] == true) {
-      throw '${a.name} needs setting up first: open its configure page, then paste the link it gives you.';
+      throw tr('{name} needs setting up first: open its configure page, then paste the link it gives you.', {'name': a.name});
     }
     if (!a.streams && !a.subtitles && !a.metadata && a.addonCatalogs.isEmpty) {
-      throw "${a.name} doesn't offer catalogs, details, streams or subtitles, so it has nothing to add here.";
+      throw tr("{name} doesn't offer catalogs, details, streams or subtitles, so it has nothing to add here.", {'name': a.name});
     }
     final l = [...list.value];
     final i = l.indexWhere((x) => x.manifestUrl == url || x.id == a.id);
@@ -1506,6 +1565,8 @@ class Addons {
       browse: i >= 0 ? l[i].browse : null,
       comicsOff: i >= 0 ? l[i].comicsOff : const [],
       novelsOff: i >= 0 ? l[i].novelsOff : const [],
+      adultOn: i >= 0 ? l[i].adultOn : const [],
+      picked: i >= 0 ? l[i].picked : const [],
     );
     if (i >= 0) {
       l[i] = a.copyWith(enabled: l[i].enabled);
@@ -1530,8 +1591,9 @@ class Addons {
   }
 
   /// Plugin repository [a]'s catalogs: those of the plugins in [on] (Settings > Addons), of its
-  /// comic plugins all but [comicsOff], and of its novel plugins all but [novelsOff].
-  static Future<void> setBrowse(Addon a, List<String> on, {List<String>? comicsOff, List<String>? novelsOff}) async {
+  /// comic plugins all but [comicsOff], and of its novel plugins all but [novelsOff]; of its 18+
+  /// ones only those in [adultOn].
+  static Future<void> setBrowse(Addon a, List<String> on, {List<String>? comicsOff, List<String>? novelsOff, List<String>? adultOn, List<String>? picked}) async {
     final info = await PluginRepos.local(a.manifestUrl) ?? await PluginRepos.install(a.manifestUrl);
     final l = [...list.value];
     final i = l.indexWhere((x) => x.manifestUrl == a.manifestUrl);
@@ -1541,6 +1603,8 @@ class Addons {
       browse: on,
       comicsOff: comicsOff ?? l[i].comicsOff,
       novelsOff: novelsOff ?? l[i].novelsOff,
+      adultOn: adultOn ?? l[i].adultOn,
+      picked: picked ?? l[i].picked,
     ).copyWith(enabled: l[i].enabled);
     _save(l);
   }
@@ -1573,7 +1637,7 @@ class Addons {
     if (m.isAddon && anime == null) return MetaAddons.target(m, season: season, episode: episode);
     if (anime != null) {
       final x = await AnimeExtras.of(anime.id);
-      return AddonTarget(type: anime.isMovie ? 'movie' : 'series', imdb: x.imdbId, kitsu: x.kitsuId, episode: episode, anime: true);
+      return AddonTarget(type: anime.isMovie ? 'movie' : 'series', imdb: x.imdbId, kitsu: x.kitsuId, episode: episode, anime: true, from: anime);
     }
     final imdb = await (_imdb[m.key] ??= Tmdb.get('/${m.isTv ? 'tv' : 'movie'}/${m.id}/external_ids').then(
       (j) => (j['imdb_id'] as String?)?.let((s) => s.startsWith('tt') ? s : null),
@@ -1597,9 +1661,10 @@ class Addons {
   /// service set up in the addon could turn into links. Null when it doesn't cover this kind of
   /// title; throws on failure.
   /// [onSome]: a plugin repository's streams so far, each time one of its plugins finds some (it
-  /// asks many sites, some slow); other addons answer all at once.
-  static Future<({List<AddonStream> streams, int torrents})?> streams(Addon a, AddonTarget t, {void Function(List<AddonStream> soFar)? onSome}) async {
-    if (a.plugins) return _pluginStreams(a, t, onSome);
+  /// asks many sites, some slow); other addons answer all at once. [stop]: whoever asked has left
+  /// (a CloudStream extension then stops looking).
+  static Future<({List<AddonStream> streams, int torrents})?> streams(Addon a, AddonTarget t, {void Function(List<AddonStream> soFar)? onSome, Future<void>? stop}) async {
+    if (a.plugins) return _pluginStreams(a, t, onSome, stop);
     if (a.manifestUrl == Addon.usenet.manifestUrl) return _usenetStreams(a, t, onSome);
     if (a.builtIn) return _builtInStreams(a, t);
     final id = t.idFor(a.streamPrefixes);
@@ -1652,18 +1717,28 @@ class Addons {
 
   /// What a plugin repository's plugins found for [t]. They look titles up by name (and TMDB and
   /// IMDb ids), so a title needs one; a show, a season and an episode. Null when not covered.
-  static Future<({List<AddonStream> streams, int torrents})?> _pluginStreams(Addon a, AddonTarget t, void Function(List<AddonStream>)? onSome) async {
+  static Future<({List<AddonStream> streams, int torrents})?> _pluginStreams(Addon a, AddonTarget t, void Function(List<AddonStream>)? onSome, [Future<void>? stop]) async {
     if (!t.typeOk(a.streamTypes)) return null;
     final ask = await _pluginAsk(a.manifestUrl, t);
     if (ask == null) return null;
     List<AddonStream> streams(List<PluginHit> hits) => [
-      for (final h in hits) pluginStream(a, h),
+      for (final h in hits)
+        if (!h.stream.url.startsWith('magnet:') || (Torrents.supported && csMagnet(h.stream.url) != null)) pluginStream(a, h),
     ];
     // one of its plugins' own titles: that plugin alone, asked for it by its own id
     final hits = ask.plugin != null
-        ? await PluginRepos.findFor(a.manifestUrl, ask.query, only: ask.plugin)
-        : await PluginRepos.find(a.manifestUrl, ask.query, onSome: onSome == null ? null : (l) => onSome(streams(l)));
+        ? await PluginRepos.findFor(a.manifestUrl, ask.query, only: ask.plugin, picked: a.picked)
+        : await PluginRepos.find(a.manifestUrl, ask.query, adultOn: a.adultOn, picked: a.picked, stop: stop, onSome: onSome == null ? null : (l) => onSome(streams(l)));
     return (streams: streams(hits), torrents: 0);
+  }
+
+  /// A title's page is open: its CloudStream extensions are started now, which takes seconds, so
+  /// that they are ready when its sources are asked for. Not on a TV, which has no memory to spare.
+  static Future<void> warmExtensions({required bool tv, required bool anime}) async {
+    if (!CsHost.ready || PlatformDetector.isTV() || LinuxTv.isTv) return;
+    for (final a in [...list.value]) {
+      if (a.enabled && a.picked.isNotEmpty) await PluginRepos.csWarm(a.manifestUrl, a.picked, tv: tv, anime: anime);
+    }
   }
 
   /// What the plugins of the repository at [repo] are asked for [t]: one of its plugins' own
@@ -1699,6 +1774,7 @@ class Addons {
   /// What plugins are asked for [t] (the plugin contract's query: plugins/README.md). Null when
   /// it can't be asked: no title known, or a show's episode without its numbers.
   static Future<Map<String, Object?>?> _pluginQuery(AddonTarget t) async {
+    if (t.from case final a?) return _animeQuery(a, t.episode);
     final series = t.isSeriesType;
     final shorts = t.type == 'shorts' || t.type == 'short';
     // (an addon title's episode: where IMDb counts it, which sites go by, when known)
@@ -1723,6 +1799,38 @@ class Addons {
     };
   }
 
+  /// The same for episode [n] of an AniList title: TMDB's numbers and names where they are known,
+  /// else AniList's own.
+  static Future<Map<String, Object?>?> _animeQuery(Anime a, int? n) async {
+    if (!a.isMovie && n == null) return null;
+    final spot = await AnimeTmdb.find(a, n ?? 1).timeout(const Duration(seconds: 10), onTimeout: () => null);
+    final meta = spot == null ? null : await getTmdbMetadata('${spot.tmdbId}', !spot.movie);
+    final own = [for (final s in [a.english, a.romaji, a.native, ...a.synonyms]) if (s.trim().isNotEmpty) s];
+    final known = meta != null && meta.title.isNotEmpty;
+    if (!known && own.isEmpty) return null;
+    final tv = spot == null ? !a.isMovie : !spot.movie;
+    // (its own names go with TMDB's where both count the same; a later season's name is that season's)
+    final same = !tv || (spot?.season == 1 && spot?.episode == n);
+    return {
+      'tmdbId': spot?.tmdbId,
+      'imdbId': meta?.imdbId,
+      'anilistId': a.id,
+      'malId': a.idMal,
+      'type': tv ? 'tv' : 'movie',
+      'isTv': tv,
+      'isShorts': false,
+      'title': known ? meta.title : own.first,
+      'originalTitle': known && meta.originalTitle.isNotEmpty ? meta.originalTitle : (a.native.isEmpty ? own.first : a.native),
+      'titles': {if (known) meta.title, if (!known || same) ...own, if (known) ...meta.titles}.toList(),
+      'isAnime': true,
+      // as AniList counts it: a title of its own per season, which anime sites follow
+      if (!same) 'ownSeason': {'titles': own, 'episode': n, 'year': a.year},
+      'year': known ? meta.year ?? a.year : a.year,
+      'season': tv ? spot?.season ?? 1 : null,
+      'episode': tv ? spot?.episode ?? n : null,
+    };
+  }
+
   /// A plugin's link as a stream: the plugin's name, then its quality, server and language.
   /// [ref]: which plugin and link it stands for in a watch party (the one found, unless said).
   @visibleForTesting
@@ -1730,13 +1838,29 @@ class Addons {
     final s = h.stream;
     final what = [if (s.quality != 'Auto') s.quality, if (s.server != 'Server') s.server, ?s.audio].join(' · ');
     final description = [if (what.isNotEmpty) what, if (s.label case final l? when l.trim().isNotEmpty) l.trim()].join('\n');
+    // (a CloudStream extension may find a torrent)
+    final magnet = h.plugin.cs != null && s.url.startsWith('magnet:') ? csMagnet(s.url) : null;
     return AddonStream(
       addon: a,
-      url: s.url,
+      infoHash: magnet?.hash,
+      trackers: magnet?.trackers ?? const [],
+      filename: magnet?.name,
+      url: magnet != null ? '' : s.url,
       text: '${h.plugin.name}\n$description',
       name: h.plugin.name,
       description: description,
-      headers: s.headers,
+      headers: {
+        // A browser's name where the extension gives none: some video hosts answer a player's own
+        // with 403. (This device's relay asks the site itself; an LG's or a Samsung's player goes
+        // by a browser's name already, and a link with no headers needs no relay there.)
+        if (h.plugin.cs != null &&
+            magnet == null &&
+            !s.url.startsWith('http://127.0.0.1:') &&
+            !(LinuxTv.isTv && s.headers.isEmpty) &&
+            !s.headers.keys.any((k) => k.toLowerCase() == 'user-agent'))
+          'User-Agent': csAgent,
+        ...s.headers,
+      },
       subtitles: s.subtitles,
       qualities: s.qualities,
       thumbsVtt: s.thumbsVtt,
@@ -1744,6 +1868,13 @@ class Addons {
       plugin: ref ?? PluginRef.of(a.manifestUrl, h),
     );
   }
+
+  /// The CloudStream extensions you picked in the repository at [repo], while it is on.
+  static List<String> pickedIn(String repo) => list.value.where((a) => a.enabled && a.manifestUrl == repo).firstOrNull?.picked ?? const [];
+
+  /// Whether this device can find [ref], the host's stream, by itself: a CloudStream extension's
+  /// only with that extension picked here and the engine on.
+  static bool canFind(PluginRef ref) => !ref.cs || (CsHost.ready && pickedIn(ref.repo).isNotEmpty);
 
   /// A watch party's guest: the host's plugin stream [p] found again on this device. Only which
   /// plugin and which of its links travel, never the host's link (a plugin's links are often only
@@ -1761,9 +1892,10 @@ class Addons {
       return const [];
     }
     if (asked == null) return const [];
+    final picked = pickedIn(ref.repo);
     Future<List<PluginHit>> ask({String? only, String? except}) async {
       try {
-        return await PluginRepos.findFor(ref.repo, asked!.query, only: only, except: except);
+        return await PluginRepos.findFor(ref.repo, asked!.query, only: only, except: except, picked: picked);
       } catch (_) {
         return const []; // (the repository couldn't be read)
       }
@@ -1783,7 +1915,7 @@ class Addons {
     final size = bytes <= 0 ? null : (bytes >= 1e9 ? '${(bytes / 1e9).toStringAsFixed(bytes >= 1e10 ? 0 : 1)} GB' : '${(bytes / 1e6).round()} MB');
     final description = [
       h.name,
-      ['👤 ${h.seeders}', if (size != null) '💾 $size', if (h.pack) 'Season pack'].join(' · '),
+      ['👤 ${h.seeders}', if (size != null) '💾 $size', if (h.pack) tr('Season pack')].join(' · '),
     ].join('\n');
     return AddonStream(
       addon: a,
@@ -1928,10 +2060,11 @@ class Addons {
   /// The player's source for [p], with the headers its host wants on every request.
   static StreamSource sourceOf(AddonPick p) {
     final s = p.stream.toSource();
-    if (s.headers.isNotEmpty) {
-      StreamProxy.instance.useHeaders(s.url, s.headers);
+    final exact = p.stream.exactHeaders;
+    if (exact || s.headers.isNotEmpty) {
+      StreamProxy.instance.useHeaders(s.url, s.headers, exact: exact);
       for (final q in s.qualities) {
-        StreamProxy.instance.useHeaders(q.url, s.headers);
+        StreamProxy.instance.useHeaders(q.url, s.headers, exact: exact);
       }
     }
     return s;

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/look.dart';
 import '../../core/format.dart';
+import '../../core/lang.dart';
 import '../../core/layout.dart';
 import '../../core/nav.dart';
 import '../../core/theme.dart';
@@ -24,6 +25,7 @@ import '../profile/plugin_index_page.dart' show PluginIndexPage;
 import '../../widgets/ambient.dart';
 import '../../widgets/liquid.dart';
 import '../../core/liquid.dart';
+import '../../widgets/in_language.dart';
 
 /// One logical source/extension in Discover's top bar, grouping its feeds (e.g., Popular, Latest,
 /// Recently Uploaded) under a single pill instead of repeating the extension name per catalog.
@@ -378,7 +380,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
       } else {
         showToast(
           context,
-          const Text('No Shorts sources installed. Open Browse plugins > Shorts to install DramaBox or ReelShort.', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          Text(tr('No Shorts sources installed. Open Browse plugins > Shorts to install DramaBox or ReelShort.'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
           icon: Icons.smart_display_rounded,
         );
       }
@@ -390,22 +392,22 @@ class _DiscoverPageState extends State<DiscoverPage> {
     }
   }
 
-  String get _applyButtonLabel => 'Show ${fmtThousands(_c.total)} titles';
+  String get _applyButtonLabel => trn(_c.total, 'Show {n} titles', 'Show {n} titles', {'n': fmtThousands(_c.total)});
 
   /// Desktop: a panel that slides in from the right edge, results stay visible beside it.
   void _openFilterDrawer() {
     showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
-      barrierLabel: 'Filters',
+      barrierLabel: tr('Filters'),
       barrierColor: Colors.black.withValues(alpha: .45),
       transitionDuration: const Duration(milliseconds: 340),
       transitionBuilder: (_, a, _, child) => SlideTransition(
-        position: Tween(begin: const Offset(1, 0), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
+        position: Tween(begin: Offset(onward, 0), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
         child: child,
       ),
       pageBuilder: (panel, _, _) => Align(
-        alignment: Alignment.centerRight,
+        alignment: AlignmentDirectional.centerEnd,
         child: Material(
           color: CineAniPlexColors.surface,
           child: Container(
@@ -416,15 +418,15 @@ class _DiscoverPageState extends State<DiscoverPage> {
               builder: (context, _) {
                 return Column(children: [
                   Padding(
-                    padding: EdgeInsets.fromLTRB(24, Layout.topChrome(context) + 8, 12, 4),
+                    padding: EdgeInsetsDirectional.fromSTEB(24, Layout.topChrome(context) + 8, 12, 4),
                     child: Row(children: [
                       Icon(Icons.tune_rounded, size: 20, color: CineAniPlexColors.accent),
                       const SizedBox(width: 10),
-                      const Expanded(child: Text('Filters', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800))),
+                      Expanded(child: Text(tr('Filters'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800))),
                       if (_c.query.activeFilters > 0)
                         TextButton(
                           onPressed: () => _apply(_c.query.cleared()),
-                          child: const Text('Clear all'),
+                          child: Text(tr('Clear all')),
                         ),
                       IconButton(
                         onPressed: () => Navigator.pop(panel),
@@ -455,7 +457,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
                           ),
                           child: _c.initialLoading || _c.reloading
                               ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
-                              : Text(_applyButtonLabel,
+                              : ownText(_applyButtonLabel,
                                   style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w700, fontSize: 14)),
                         ),
                       ),
@@ -518,7 +520,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
                           child: _c.initialLoading || _c.reloading
                               ? const SizedBox.square(
                                   dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
-                              : Text(_applyButtonLabel,
+                              : ownText(_applyButtonLabel,
                                   style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w700, fontSize: 14)),
                         ),
                       ),
@@ -544,14 +546,14 @@ class _DiscoverPageState extends State<DiscoverPage> {
       return ColoredBox(
         color: Ambient.base(context),
         child: ListView(
-          padding: EdgeInsets.fromLTRB(phone ? 16.0 : Layout.inset(context), top, phone ? 16.0 : 40.0, 40),
+          padding: EdgeInsetsDirectional.fromSTEB(phone ? 16.0 : Layout.inset(context), top, phone ? 16.0 : 40.0, 40),
           children: [
-            _Header(title: widget.title, subtitle: 'From your addons', total: 0, logo: null),
+            _Header(title: tr(widget.title), subtitle: tr('From your addons'), total: 0, logo: null),
             NoMetadata(
               compact: true,
               message: isShorts
-                  ? 'No Shorts sources installed yet. Install DramaBox, ReelShort, or ShortTV in Browse plugins.'
-                  : 'TMDB is off and none of your metadata addons has a catalog for this page. Turn one on in Settings > Sources > Addons.',
+                  ? tr('No Shorts sources installed yet. Install DramaBox, ReelShort, or ShortTV in Browse plugins.')
+                  : tr('TMDB is off and none of your metadata addons has a catalog for this page. Turn one on in Settings > Sources > Addons.'),
             ),
             if (isShorts) ...[
               const SizedBox(height: 16),
@@ -562,13 +564,13 @@ class _DiscoverPageState extends State<DiscoverPage> {
                   alignment: WrapAlignment.center,
                   children: [
                     PillButton(
-                      label: _installingShorts ? 'Installing…' : 'Install Shorts Pack',
+                      label: _installingShorts ? tr('Installing…') : tr('Install Shorts Pack'),
                       icon: _installingShorts ? Icons.hourglass_top_rounded : Icons.download_rounded,
                       primary: true,
                       onTap: _installingShorts ? null : _installShortsPack,
                     ),
                     PillButton(
-                      label: 'Browse Shorts plugins',
+                      label: tr('Browse Shorts plugins'),
                       icon: Icons.extension_rounded,
                       onTap: () => Navigator.of(context).push(ShellRoute<void>(child: const PluginIndexPage(shortsOnly: true))),
                     ),
@@ -600,13 +602,13 @@ class _DiscoverPageState extends State<DiscoverPage> {
               scroll: _scroll,
               top: top,
               header: _Header(
-                title: widget.title,
-                subtitle: cat == null ? widget.subtitle : 'From ${group?.label ?? cat.addon.name}',
+                title: tr(widget.title),
+                subtitle: cat == null ? tr(widget.subtitle) : tr('From {label}', {'label': group?.label ?? cat.addon.name}),
                 total: _c.total,
                 logo: widget.logo,
               ),
               searchController: _search,
-              searchHint: cat != null ? 'Search ${group?.label ?? cat.addon.name}' : 'Search ${widget.title}',
+              searchHint: cat != null ? tr('Search {label}', {'label': group?.label ?? cat.addon.name}) : tr('Search {tr}', {'tr': tr(widget.title)}),
               onSearchSubmit: (v) => _c.setSearch(v, debounce: false),
               onClearSearch: () {
                 _search.clear();
@@ -617,7 +619,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
               sources: choices < 2
                   ? null
                   : PickMenu<String>(
-                      name: 'Source',
+                      name: tr('Source'),
                       options: [
                         if (_hasTmdbFeed && widget.catalog == null) (value: 'tmdb', label: 'TMDB', note: null),
                         for (final g in _groups) (value: g.key, label: g.label, note: g.note),
@@ -651,7 +653,7 @@ class _Header extends StatelessWidget {
     final phone = Layout.isPhone(context);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (canPop) ...[
-        Transform.translate(offset: const Offset(-8, 0), child: _BackLink(onTap: () => Navigator.of(context).maybePop())),
+        Transform.translate(offset: Offset(-8 * onward, 0), child: _BackLink(onTap: () => Navigator.of(context).maybePop())),
         const SizedBox(height: 10),
       ],
       if (logo != null) ...[
@@ -660,7 +662,7 @@ class _Header extends StatelessWidget {
       ],
       FadeSlideIn(
         offset: 10,
-        child: Text(title,
+        child: ownText(title,
             style: Look.display(phone ? 34 : 44)),
       ),
       const SizedBox(height: 6),
@@ -669,7 +671,7 @@ class _Header extends StatelessWidget {
         offset: 8,
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           Flexible(
-            child: Text(subtitle,
+            child: ownText(subtitle,
                 maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: CineAniPlexColors.textDim, fontSize: 13)),
           ),
           if (total > 0) ...[
@@ -679,7 +681,7 @@ class _Header extends StatelessWidget {
               tween: Tween(end: total.toDouble()),
               duration: const Duration(milliseconds: 700),
               curve: Curves.easeOutCubic,
-              builder: (_, v, _) => Text('${fmtThousands(v.round())} titles',
+              builder: (_, v, _) => Text(trn(v.round(), '{n} title', '{n} titles', {'n': fmtThousands(v.round())}),
                   style: TextStyle(color: CineAniPlexColors.textFaint, fontSize: 13, fontFeatures: [FontFeature.tabularFigures()])),
             ),
           ],
@@ -698,14 +700,14 @@ class _BackLink extends StatelessWidget {
         onTap: onTap,
         builder: (context, hovered, _) => AnimatedContainer(
           duration: const Duration(milliseconds: 150),
-          padding: const EdgeInsets.fromLTRB(6, 5, 12, 5),
+          padding: const EdgeInsetsDirectional.fromSTEB(6, 5, 12, 5),
           decoration: Look.box(
             borderRadius: BorderRadius.circular(Look.chip),
             color: hovered ? Look.fillHover : Colors.transparent,
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Icon(Icons.chevron_left_rounded, size: 20, color: hovered ? CineAniPlexColors.text : CineAniPlexColors.textDim),
-            Text('Back',
+            Text(tr('Back'),
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: hovered ? CineAniPlexColors.text : CineAniPlexColors.textDim)),
           ]),
         ),
@@ -786,7 +788,7 @@ class _Results extends StatelessWidget {
       controller: scroll,
       child: CustomScrollView(controller: scroll, slivers: [
         SliverPadding(
-          padding: EdgeInsets.fromLTRB(side, top, right, 0),
+          padding: EdgeInsetsDirectional.fromSTEB(side, top, right, 0),
           sliver: SliverToBoxAdapter(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               if (header != null) ...[header!, const SizedBox(height: 20)],
@@ -806,13 +808,14 @@ class _Results extends StatelessWidget {
                     for (final (i, m) in c.items.take(c.items.length >= _deckFrom ? CoverDeck.most : 0).indexed)
                       DeckItem(
                         id: m.key,
-                        title: m.title,
+                        title: m.shown,
                         cover: m.poster('w500'),
                         art: m.backdrop('w780') ?? m.poster(),
                         kicker: cat != null ? cat.catalog.name : '${q.sort.label}  ·  ${i + 1}',
                         meta: [m.kind, ?m.year, if (m.rating > 0) '★ ${m.rating.toStringAsFixed(1)}'].join('  ·  '),
                         about: m.overview,
-                        action: 'See it',
+                        media: m,
+                        action: tr('See it'),
                         icon: Icons.arrow_forward_rounded,
                         onOpen: () => openDetails(context, m),
                       ),
@@ -841,7 +844,7 @@ class _Results extends StatelessWidget {
           ),
         ),
         SliverPadding(
-          padding: EdgeInsets.fromLTRB(side, 0, right, 0),
+          padding: EdgeInsetsDirectional.fromSTEB(side, 0, right, 0),
           // (names under posters: Settings > Appearance > Home, followed at once)
           sliver: ValueListenableBuilder<bool>(
             valueListenable: PosterNames.changes,
@@ -850,7 +853,7 @@ class _Results extends StatelessWidget {
         ),
         SliverToBoxAdapter(
           child: Padding(
-            padding: EdgeInsets.fromLTRB(side, 24, right, phone ? 110 + MediaQuery.paddingOf(context).bottom : 48),
+            padding: EdgeInsetsDirectional.fromSTEB(side, 24, right, phone ? 110 + MediaQuery.paddingOf(context).bottom : 48),
             child: _footer(context),
           ),
         ),
@@ -858,10 +861,10 @@ class _Results extends StatelessWidget {
     );
   }
 
-  static const _kinds = <Pick<MediaType>>[
-    (value: MediaType.all, label: 'Everything', note: null),
-    (value: MediaType.movie, label: 'Films', note: null),
-    (value: MediaType.tv, label: 'Series', note: null),
+  static List<Pick<MediaType>> get _kinds => [
+    (value: MediaType.all, label: tr('Everything'), note: null),
+    (value: MediaType.movie, label: tr('Films'), note: null),
+    (value: MediaType.tv, label: tr('Series'), note: null),
   ];
 
   /// What to show, in one row: the kind, the genre, the order and where from; search and the
@@ -878,23 +881,23 @@ class _Results extends StatelessWidget {
           ? null
           : (context, wide) => wide
                 ? KindWords(options: _kinds, selected: q.type, onPick: kind)
-                : PickMenu(name: 'Show', options: _kinds, selected: q.type, onPick: kind),
+                : PickMenu(name: tr('Show'), options: _kinds, selected: q.type, onPick: kind),
       menus: [
         if (cat == null) ...[
           PickMenu<String>(
-            name: 'Genre',
+            name: tr('Genre'),
             entry: true,
             resting: '',
             options: [
-              (value: '', label: 'Any genre', note: null),
-              for (final g in discoverGenres) if (q.genreAvailable(g)) (value: g.name, label: g.name, note: null),
+              (value: '', label: tr('Any genre'), note: null),
+              for (final g in discoverGenres) if (q.genreAvailable(g)) (value: g.name, label: tr(g.name), note: null),
             ],
             selected: picked.length == 1 ? picked.first : '',
-            label: picked.length > 1 ? '${picked.length} picked' : (q.genresNot.isNotEmpty ? 'Not ${picked.first}' : null),
+            label: picked.length > 1 ? trn(picked.length, '{n} picked', '{n} picked') : (q.genresNot.isNotEmpty ? tr('Not {first}', {'first': tr(picked.first)}) : null),
             onPick: (g) => onApply(q.copyWith(genres: g.isEmpty ? const {} : {g}, genresAnd: const {}, genresNot: const {})),
           ),
           PickMenu<SortBy>(
-            name: 'Sort',
+            name: tr('Sort'),
             options: [for (final s in SortBy.values) (value: s, label: s.label, note: null)],
             selected: q.sort,
             onPick: (s) => onApply(q.copyWith(sort: s)),
@@ -902,19 +905,19 @@ class _Results extends StatelessWidget {
         ] else ...[
           if (cat.catalog.genres.isNotEmpty)
             PickMenu<String>(
-              name: 'Genre',
+              name: tr('Genre'),
               entry: true,
               resting: '',
               options: [
-                if (!cat.catalog.genreRequired) (value: '', label: 'Any genre', note: null),
-                for (final g in cat.catalog.genres) (value: g, label: g, note: null),
+                if (!cat.catalog.genreRequired) (value: '', label: tr('Any genre'), note: null),
+                for (final g in cat.catalog.genres) (value: g, label: tr(g), note: null),
               ],
               selected: selectedGenre ?? '',
               onPick: (g) => onPickGenre?.call(g.isEmpty ? null : g),
             ),
           if (feeds.length > 1)
             PickMenu<CatalogRef>(
-              name: 'List',
+              name: tr('List'),
               entry: cat.catalog.genres.isEmpty,
               options: [for (final f in feeds) (value: f.ref, label: f.label, note: null)],
               selected: cat,
@@ -929,7 +932,7 @@ class _Results extends StatelessWidget {
             width: 220,
             child: CineAniPlexSearchField(
               controller: searchController,
-              hint: 'Search',
+              hint: tr('Search'),
               height: 40,
               busy: controller.reloading && controller.search.isNotEmpty,
               onSubmit: onSearchSubmit,
@@ -974,9 +977,9 @@ class _Results extends StatelessWidget {
       return SliverToBoxAdapter(
         child: _Message(
           icon: Icons.search_off_rounded,
-          title: 'Nothing matches "${c.search}"',
-          body: cat != null ? '${cat.addon.name} found no matching titles.' : 'Try another search term or adjust filters.',
-          action: 'Clear search',
+          title: tr('Nothing matches "{search}"', {'search': c.search}),
+          body: cat != null ? tr('{name} found no matching titles.', {'name': cat.addon.name}) : tr('Try another search term or adjust filters.'),
+          action: tr('Clear search'),
           onAction: onClearSearch,
         ),
       );
@@ -986,9 +989,9 @@ class _Results extends StatelessWidget {
       return SliverToBoxAdapter(
         child: _Message(
           icon: c.error != null ? Icons.wifi_off_rounded : Icons.travel_explore_rounded,
-          title: c.error != null ? "Couldn't reach ${cat.addon.name}" : 'Nothing here',
-          body: c.error != null ? 'Check your connection and try again.' : '${cat.addon.name} lists nothing here${c.genre == null ? '' : ' for ${c.genre}'}.',
-          action: 'Retry',
+          title: c.error != null ? tr("Couldn't reach {name}", {'name': cat.addon.name}) : tr('Nothing here'),
+          body: c.error != null ? tr('Check your connection and try again.') : (c.genre == null ? tr('{name} lists nothing here.', {'name': cat.addon.name}) : tr('{name} lists nothing here for {genre}.', {'name': cat.addon.name, 'genre': tr(c.genre!)})),
+          action: tr('Retry'),
           onAction: c.retry,
         ),
       );
@@ -1002,17 +1005,17 @@ class _Results extends StatelessWidget {
                 valueListenable: TmdbReach.offline,
                 builder: (context, offline, _) => _Message(
                   icon: Icons.wifi_off_rounded,
-                  title: offline ? "You're offline" : "Couldn't reach TMDB",
-                  body: offline ? 'Connect to the internet and try again.' : 'Check your connection and try again.',
-                  action: 'Retry',
+                  title: offline ? tr("You're offline") : tr("Couldn't reach TMDB"),
+                  body: offline ? tr('Connect to the internet and try again.') : tr('Check your connection and try again.'),
+                  action: tr('Retry'),
                   onAction: c.retry,
                 ),
               )
             : _Message(
                 icon: Icons.travel_explore_rounded,
-                title: 'Nothing matches these filters',
-                body: 'Try widening the years, lowering the rating, or removing a genre.',
-                action: 'Clear filters',
+                title: tr('Nothing matches these filters'),
+                body: tr('Try widening the years, lowering the rating, or removing a genre.'),
+                action: tr('Clear filters'),
                 onAction: () => onApply(c.query.cleared()),
               ),
       );
@@ -1045,7 +1048,7 @@ class _Results extends StatelessWidget {
     final c = controller;
     if (c.items.isEmpty) return const SizedBox.shrink();
     if (c.error != null) {
-      return Center(child: TextButton(onPressed: c.retry, child: const Text("Couldn't load more · Retry")));
+      return Center(child: TextButton(onPressed: c.retry, child: Text(tr("Couldn't load more · Retry"))));
     }
     if (c.loading && !c.reloading) {
       return Center(
@@ -1054,7 +1057,7 @@ class _Results extends StatelessWidget {
     }
     if (!c.hasMore) {
       return Center(
-        child: Text("That's everything", style: TextStyle(color: CineAniPlexColors.textFaint, fontSize: 12)),
+        child: Text(tr("That's everything"), style: TextStyle(color: CineAniPlexColors.textFaint, fontSize: 12)),
       );
     }
     return const SizedBox(height: 22);
@@ -1081,9 +1084,9 @@ class _Message extends StatelessWidget {
               child: Icon(icon, size: 28, color: CineAniPlexColors.textDim),
             ),
             const SizedBox(height: 16),
-            Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+            ownText(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
             const SizedBox(height: 6),
-            Text(body, textAlign: TextAlign.center, style: TextStyle(color: CineAniPlexColors.textDim, fontSize: 13)),
+            ownText(body, textAlign: TextAlign.center, style: TextStyle(color: CineAniPlexColors.textDim, fontSize: 13)),
             const SizedBox(height: 18),
             _Chip(label: action, selected: true, onTap: onAction),
           ]),
@@ -1100,13 +1103,15 @@ class _DiscoverCard extends StatelessWidget {
   final bool named;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => InLanguage(media: media, builder: _drawn);
+
+  Widget _drawn(BuildContext context) {
     final tag = 'discover/${media.key}';
     return OutlineCard(
-      label: media.title,
+      label: media.shown,
       art: media.backdrop('w780') ?? media.poster(),
       onTap: () => openDetails(context, media, heroTag: tag),
-      below: named ? CardName(title: media.title, detail: media.year ?? media.kind) : null,
+      below: named ? CardName(title: media.shown, detail: media.year ?? media.kind) : null,
       builder: (hovered) => Stack(fit: StackFit.expand, children: [
         // Decoded at the card's size (an addon's poster can be 2000 pixels wide), worked out
         // outside the Hero so that its flight back keeps this very copy.
@@ -1118,7 +1123,7 @@ class _DiscoverCard extends StatelessWidget {
                     color: CineAniPlexColors.surfaceHi,
                     padding: const EdgeInsets.all(12),
                     alignment: Alignment.center,
-                    child: Text(media.title,
+                    child: ownText(media.shown,
                         textAlign: TextAlign.center,
                         style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: CineAniPlexColors.textDim)),
                   )
@@ -1160,31 +1165,31 @@ class _DiscoverCard extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                 // (named: the name is under the card already)
                 if (!named) ...[
-                  Text(media.title,
+                  ownText(media.shown,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, height: 1.2, color: Colors.white)),
                   const SizedBox(height: 3),
                 ],
                 Row(children: [
-                  if (!named) Text(media.year ?? '—', style: TextStyle(fontSize: 10.5, color: CineAniPlexColors.textDim)),
+                  if (!named) ownText(media.year ?? '—', style: TextStyle(fontSize: 10.5, color: CineAniPlexColors.textDim)),
                   const Spacer(),
                   const Icon(Icons.star_rounded, size: 12, color: CineAniPlexColors.star),
                   const SizedBox(width: 2),
-                  Text(media.rating.toStringAsFixed(1), style: const TextStyle(fontSize: 10.5, color: CineAniPlexColors.star)),
+                  ownText(media.rating.toStringAsFixed(1), style: const TextStyle(fontSize: 10.5, color: CineAniPlexColors.star)),
                 ]),
               ]),
             ),
           ),
         ),
         if (showKind && media.isTv)
-          Positioned(
+          PositionedDirectional(
             top: 7,
-            left: 7,
+            start: 7,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
               decoration: BoxDecoration(color: Colors.black.withValues(alpha: .6), borderRadius: BorderRadius.circular(4)),
-              child: const Text('Series', style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w800, letterSpacing: .4, color: Colors.white)),
+              child: Text(trAs('Series (one)', 'Series'), style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w800, letterSpacing: tracking(.4), color: Colors.white)),
             ),
           ),
       ]),
@@ -1208,21 +1213,21 @@ class _ActiveFilters extends StatelessWidget {
     // (one genre on its own is already what the Genre menu says)
     final alone = q.genres.length == 1 && q.genresAnd.isEmpty && q.genresNot.isEmpty;
     final pills = <(String, DiscoverQuery, GenreMode)>[
-      if (!alone) for (final g in q.genres) genre(g, g, GenreMode.or),
-      for (final g in q.genresAnd) genre(g, 'Must have $g', GenreMode.and),
-      for (final g in q.genresNot) genre(g, 'Not $g', GenreMode.not),
+      if (!alone) for (final g in q.genres) genre(g, tr(g), GenreMode.or),
+      for (final g in q.genresAnd) genre(g, tr('Must have {g}', {'g': tr(g)}), GenreMode.and),
+      for (final g in q.genresNot) genre(g, tr('Not {g}', {'g': tr(g)}), GenreMode.not),
       if (q.hasYears) (_yearLabel(q.yearFrom, q.yearTo), q.copyWith(yearFrom: null, yearTo: null), GenreMode.off),
-      if (q.upcoming) ('Incl. upcoming', q.copyWith(upcoming: false), GenreMode.off),
+      if (q.upcoming) (tr('Incl. upcoming'), q.copyWith(upcoming: false), GenreMode.off),
       if (q.hasRating) (_ratingLabel(q.minRating, q.maxRating), q.copyWith(minRating: 0, maxRating: 10), GenreMode.off),
-      if (q.minVotes != null) ('${_short(q.minVotes!)}+ ratings', q.copyWith(minVotes: null), GenreMode.off),
+      if (q.minVotes != null) (tr('{short}+ ratings', {'short': _short(q.minVotes!)}), q.copyWith(minVotes: null), GenreMode.off),
       if (q.language != null) (languageName(q.language), q.copyWith(language: null), GenreMode.off),
-      for (final p in q.providers) (_providerNames[p] ?? 'Provider', q.copyWith(providers: {...q.providers}..remove(p)), GenreMode.off),
+      for (final p in q.providers) (_providerNames[p] ?? tr('Provider'), q.copyWith(providers: {...q.providers}..remove(p)), GenreMode.off),
     ];
 
     return AnimatedSize(
       duration: const Duration(milliseconds: 260),
       curve: Curves.easeOutCubic,
-      alignment: Alignment.topLeft,
+      alignment: AlignmentDirectional.topStart,
       child: pills.isEmpty
           ? const SizedBox(width: double.infinity)
           : Padding(
@@ -1239,7 +1244,7 @@ class _ActiveFilters extends StatelessWidget {
                   onTap: () => onChanged(q.cleared()),
                   builder: (context, hovered, _) => Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                    child: Text('Clear all',
+                    child: Text(tr('Clear all'),
                         style: TextStyle(
                             fontSize: 12, fontWeight: FontWeight.w600, color: hovered ? CineAniPlexColors.accent : CineAniPlexColors.textDim)),
                   ),
@@ -1269,14 +1274,14 @@ class _RemovablePill extends StatelessWidget {
       onTap: onRemove,
       builder: (context, hovered, _) => AnimatedContainer(
         duration: const Duration(milliseconds: 150),
-        padding: EdgeInsets.fromLTRB(mark == null ? 10 : 7, 5, 6, 5),
+        padding: EdgeInsetsDirectional.fromSTEB(mark == null ? 10 : 7, 5, 6, 5),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(18),
           color: tint.withValues(alpha: hovered ? .24 : .14),
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           if (mark != null) ...[Icon(mark, size: 13, color: tint), const SizedBox(width: 3)],
-          Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+          ownText(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
           const SizedBox(width: 4),
           Icon(Icons.close_rounded, size: 14, color: hovered ? CineAniPlexColors.text : CineAniPlexColors.textDim),
         ]),
@@ -1294,13 +1299,13 @@ class _FilterPanel extends StatelessWidget {
 
   static final _thisYear = DateTime.now().year;
 
-  static final _decades = <(String, int?, int?)>[
-    ('This year', _thisYear, _thisYear),
+  static List<(String, int?, int?)> get _decades => [
+    (tr('This year'), _thisYear, _thisYear),
     ('2020s', 2020, 2029),
     ('2010s', 2010, 2019),
     ('2000s', 2000, 2009),
     ('1990s', 1990, 1999),
-    ('Older', null, 1989),
+    (tr('Older'), null, 1989),
   ];
 
   @override
@@ -1311,7 +1316,7 @@ class _FilterPanel extends StatelessWidget {
       Row(children: [
         Icon(Icons.tune_rounded, size: 16, color: CineAniPlexColors.text),
         const SizedBox(width: 8),
-        const Text('Filters', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+        Text(tr('Filters'), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
         const Spacer(),
         AnimatedOpacity(
           opacity: q.activeFilters > 0 ? 1 : 0,
@@ -1321,28 +1326,28 @@ class _FilterPanel extends StatelessWidget {
             child: Pressable(
               focusable: q.activeFilters > 0, // faded out, it is not a focus stop either
               onTap: () => onChanged(q.cleared()),
-              builder: (context, hovered, _) => Text('Reset',
+              builder: (context, hovered, _) => Text(tr('Reset'),
                   style: TextStyle(
                       fontSize: 12, fontWeight: FontWeight.w600, color: hovered ? CineAniPlexColors.text : CineAniPlexColors.accent)),
             ),
           ),
         ),
       ]),
-      const _Label('Type'),
+      _Label(tr('Type')),
       _Segmented(
-        options: const ['All', 'Movies', 'TV Shows', 'Shorts'],
+        options: [tr('All'), tr('Movies'), tr('TV Shows'), tr('Shorts')],
         index: q.type.index.clamp(0, 3),
         // Drop genres the new catalogue can't filter by.
         onChanged: (i) => onChanged(q.copyWith(type: MediaType.values[i]).availableGenresOnly()),
       ),
-      const _Label('Genres'),
+      _Label(tr('Genres')),
       const GenreLegend(),
       const SizedBox(height: 10),
       Wrap(spacing: 6, runSpacing: 6, children: [
         for (final g in discoverGenres)
-          if (q.genreAvailable(g)) GenreChip(label: g.name, mode: q.genreMode(g.name), onTap: () => onChanged(q.cycleGenre(g.name))),
+          if (q.genreAvailable(g)) GenreChip(label: tr(g.name), mode: q.genreMode(g.name), onTap: () => onChanged(q.cycleGenre(g.name))),
       ]),
-      const _Label('Release year'),
+      _Label(tr('Release year')),
       Wrap(spacing: 6, runSpacing: 6, children: [
         for (final (label, from, to) in _decades)
           _Chip(
@@ -1357,9 +1362,9 @@ class _FilterPanel extends StatelessWidget {
       Row(children: [
         Expanded(
           child: _MenuButton<int?>(
-            label: q.yearFrom?.toString() ?? 'From',
+            label: q.yearFrom?.toString() ?? tr('From'),
             active: q.yearFrom != null,
-            options: [(null, 'Any'), for (var y = _thisYear + 2; y >= 1920; y--) (y, '$y')],
+            options: [(null, tr('Any')), for (var y = _thisYear + 2; y >= 1920; y--) (y, '$y')],
             onSelected: (y) => onChanged(q.copyWith(
               yearFrom: y,
               yearTo: y != null && q.yearTo != null && q.yearTo! < y ? y : q.yearTo,
@@ -1368,13 +1373,13 @@ class _FilterPanel extends StatelessWidget {
         ),
         Padding(
           padding: EdgeInsets.symmetric(horizontal: 8),
-          child: Text('to', style: TextStyle(fontSize: 12, color: CineAniPlexColors.textFaint)),
+          child: Text(tr('to'), style: TextStyle(fontSize: 12, color: CineAniPlexColors.textFaint)),
         ),
         Expanded(
           child: _MenuButton<int?>(
-            label: q.yearTo?.toString() ?? 'To',
+            label: q.yearTo?.toString() ?? tr('To'),
             active: q.yearTo != null,
-            options: [(null, 'Any'), for (var y = _thisYear + 2; y >= 1920; y--) (y, '$y')],
+            options: [(null, tr('Any')), for (var y = _thisYear + 2; y >= 1920; y--) (y, '$y')],
             onSelected: (y) => onChanged(q.copyWith(
               yearTo: y,
               yearFrom: y != null && q.yearFrom != null && q.yearFrom! > y ? y : q.yearFrom,
@@ -1385,14 +1390,14 @@ class _FilterPanel extends StatelessWidget {
       const SizedBox(height: 12),
       Row(children: [
         Expanded(
-          child: Text('Include upcoming releases', style: TextStyle(fontSize: 12.5, color: CineAniPlexColors.textDim)),
+          child: Text(tr('Include upcoming releases'), style: TextStyle(fontSize: 12.5, color: CineAniPlexColors.textDim)),
         ),
         _Toggle(value: q.upcoming, onChanged: (v) => onChanged(q.copyWith(upcoming: v))),
       ]),
-      const _Label('Rating'),
+      _Label(tr('Rating')),
       Wrap(spacing: 6, runSpacing: 6, children: [
         _Chip(
-          label: 'Any score',
+          label: tr('Any score'),
           icon: Icons.star_rounded,
           selected: !q.hasRating,
           onTap: () => onChanged(q.copyWith(minRating: 0, maxRating: 10)),
@@ -1430,21 +1435,21 @@ class _FilterPanel extends StatelessWidget {
           ),
         ),
       ),
-      Text(q.hasRating ? _ratingLabel(q.minRating, q.maxRating) : 'Any score',
+      ownText(q.hasRating ? _ratingLabel(q.minRating, q.maxRating) : tr('Any score'),
           style: TextStyle(fontSize: 11.5, color: CineAniPlexColors.textFaint)),
-      const _Label('Number of ratings'),
+      _Label(tr('Number of ratings')),
       Wrap(spacing: 6, runSpacing: 6, children: [
-        for (final (label, v) in const [('Auto', null), ('100+', 100), ('1K+', 1000), ('10K+', 10000)])
+        for (final (label, v) in [(tr('Auto'), null), ('100+', 100), ('1K+', 1000), ('10K+', 10000)])
           _Chip(label: label, selected: q.minVotes == v, onTap: () => onChanged(q.copyWith(minVotes: v))),
       ]),
-      const _Label('Original language'),
+      _Label(tr('Original language')),
       _MenuButton<String?>(
         label: languageName(q.language),
         active: q.language != null,
         options: discoverLanguages,
         onSelected: (code) => onChanged(q.copyWith(language: code)),
       ),
-      const _Label('Streaming on'),
+      _Label(tr('Streaming on')),
       _ProviderPicker(
         selected: q.providers,
         onToggle: (id) {
@@ -1464,7 +1469,7 @@ class _Label extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.only(top: 22, bottom: 10),
-        child: Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: CineAniPlexColors.textDim)),
+        child: ownText(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: CineAniPlexColors.textDim)),
       );
 }
 
@@ -1494,7 +1499,7 @@ class _Chip extends StatelessWidget {
                 Icon(icon, size: 13, color: selected ? CineAniPlexColors.accentHot : CineAniPlexColors.star),
                 const SizedBox(width: 4),
               ],
-              Text(label,
+              ownText(label,
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
@@ -1523,10 +1528,10 @@ class _Segmented extends StatelessWidget {
         child: LayoutBuilder(builder: (context, c) {
           final w = c.maxWidth / options.length;
           return Stack(children: [
-            AnimatedPositioned(
+            AnimatedPositionedDirectional(
               duration: const Duration(milliseconds: 320),
               curve: Curves.easeOutBack,
-              left: index * w,
+              start: index * w,
               top: 0,
               bottom: 0,
               width: w,
@@ -1551,7 +1556,7 @@ class _Segmented extends StatelessWidget {
                           fontWeight: FontWeight.w600,
                           color: i == index ? CineAniPlexColors.text : (hovered ? CineAniPlexColors.text : CineAniPlexColors.textFaint),
                         )),
-                        child: Text(options[i]),
+                        child: ownText(options[i]),
                       ),
                     ),
                   ),
@@ -1585,7 +1590,7 @@ class _Toggle extends StatelessWidget {
           child: AnimatedAlign(
             duration: const Duration(milliseconds: 260),
             curve: Curves.easeOutBack,
-            alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+            alignment: value ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
             child: Container(
               width: 16,
               height: 16,
@@ -1623,7 +1628,7 @@ class _MenuButton<T> extends StatelessWidget {
           PopupMenuItem<int>(
             value: i,
             height: 34,
-            child: Text(options[i].$2,
+            child: ownText(options[i].$2,
                 style: TextStyle(
                   fontSize: 13,
                   color: options[i].$2 == label ? CineAniPlexColors.accent : CineAniPlexColors.text,
@@ -1649,7 +1654,7 @@ class _MenuButton<T> extends StatelessWidget {
             ),
             child: Row(children: [
               Expanded(
-                child: Text(label,
+                child: ownText(label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 12.5, color: active ? CineAniPlexColors.text : CineAniPlexColors.textDim)),
@@ -1712,12 +1717,12 @@ class _ProviderPickerState extends State<_ProviderPicker> {
                           opacity: on || hovered || widget.selected.isEmpty ? 1 : .45,
                           duration: const Duration(milliseconds: 180),
                           child: p.logo == null
-                              ? Center(child: Text(p.name.characters.first, style: const TextStyle(fontWeight: FontWeight.w800)))
+                              ? Center(child: ownText(p.name.characters.first, style: const TextStyle(fontWeight: FontWeight.w800)))
                               : CachedNetworkImage(imageUrl: p.logo!, fit: BoxFit.cover, memCacheWidth: decodeWidth(context, 40)),
                         ),
                       ),
-                      Positioned(
-                        right: -4,
+                      PositionedDirectional(
+                        end: -4,
                         top: -4,
                         child: AnimatedScale(
                           scale: on ? 1 : 0,
@@ -1753,6 +1758,6 @@ String _ratingLabel(double min, double max) =>
 
 String _yearLabel(int? from, int? to) {
   if (from != null && to != null) return from == to ? '$from' : '$from – $to';
-  if (from != null) return 'From $from';
-  return 'Before ${to! + 1}';
+  if (from != null) return tr('From {from}', {'from': from});
+  return tr('Before {n}', {'n': to! + 1});
 }

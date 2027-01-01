@@ -1,7 +1,7 @@
 // CineAniPlex addition (not in upstream).
 //
 // Music and audiobooks outside the app, on a phone or tablet: Android's media notification and
-// lock screen (android/app/src/main/kotlin/com/cineaniplex/cineaniplex/nowplaying), iOS's Now Playing on
+// lock screen (android/app/src/main/kotlin/com/xarion/cineaniplex/nowplaying), iOS's Now Playing on
 // the lock screen and in Control Center (ios/Runner/NowPlayingCenter.swift). There, the song or
 // the chapter, its cover, play and pause, previous and next, the seek bar; a heart for a song,
 // half-minute skips for a book. Headset, Bluetooth, car and watch buttons come through the same
@@ -17,6 +17,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/lang.dart';
 import '../../core/platform/platform_detector.dart';
 import '../../core/platform/tizen_tv.dart';
 import '../../models/music/music_track.dart';
@@ -236,7 +237,7 @@ abstract final class NowPlaying {
             'id': st.id,
             'title': st.name,
             'artist': artist,
-            'album': 'Live Radio',
+            'album': tr('Live Radio'),
             'art': st.displayArt,
             'durationMs': 0,
           },

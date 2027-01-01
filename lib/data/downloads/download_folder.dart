@@ -4,6 +4,11 @@
 // the device's drives: the device itself, or a USB drive or memory card, where CineAniPlex has a
 // folder of its own it can write to without asking for any permission (Android keeps such a
 // folder for each app on every drive; it goes when CineAniPlex is uninstalled).
+//
+// A phone's or tablet's usual folder is Download/CineAniPlex, in the phone's own Download folder
+// (asked for 2027-01-01): any file app shows it, and it stays when CineAniPlex is uninstalled.
+// Android 11 and later let an app make files there without a permission; before that the
+// person is asked once, and a no keeps the app's own folder. (A TV keeps the app's own.)
 
 import 'dart:io';
 
@@ -11,6 +16,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../core/lang.dart';
+import '../../core/platform/platform_detector.dart';
 import '../app_settings.dart';
 
 /// A drive downloads can go on (Android).
@@ -25,13 +32,29 @@ abstract final class DownloadFolder {
   /// Whether a drive is picked from a list here (Android, a TV included).
   static bool get drives => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
+  static const _files = MethodChannel('cineaniplex/files');
+  static bool _asked = false;
+
+  /// Download/CineAniPlex on a phone or tablet, or null: not one, or it may not be written to.
+  /// [ask]: a download is starting, so the person may be asked (once while the app is open).
+  static Future<String?> shared({bool ask = false}) async {
+    if (!drives || PlatformDetector.isTV()) return null;
+    final now = ask && !_asked;
+    if (now) _asked = true;
+    try {
+      return await _files.invokeMethod<String>('sharedDownloads', {'ask': now});
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Whether the folder can be changed on this device at all.
   static bool get changeable => picks || drives;
 
   /// Windows' "Select Folder" dialog, opened at [start]. Null when nothing was picked.
   static Future<String?> pick({String? start}) async {
     try {
-      return await _channel.invokeMethod<String>('pick', {'title': 'Choose where downloads go', 'start': ?start});
+      return await _channel.invokeMethod<String>('pick', {'title': tr('Choose where downloads go'), 'start': ?start});
     } catch (_) {
       return null;
     }
@@ -41,13 +64,13 @@ abstract final class DownloadFolder {
   /// folder). A USB drive or memory card shows while it is plugged in.
   static Future<List<DownloadDrive>> androidDrives() async {
     if (debugDrives case final d?) return d;
-    final out = <DownloadDrive>[(path: '', label: 'This device', removable: false)];
+    final out = <DownloadDrive>[(path: '', label: tr('This device'), removable: false)];
     try {
       final dirs = await getExternalStorageDirectories(type: StorageDirectory.downloads) ?? const <Directory>[];
       for (final d in dirs.skip(1)) {
         // /storage/1A2B-3C4D/Android/data/<app>/files/Download: the drive's name is its id
         final id = RegExp(r'^/storage/([^/]+)/').firstMatch(d.path)?[1];
-        out.add((path: d.path, label: id == null ? 'USB drive or memory card' : 'USB drive or memory card ($id)', removable: true));
+        out.add((path: d.path, label: id == null ? tr('USB drive or memory card') : tr('USB drive or memory card ({id})', {'id': id}), removable: true));
       }
     } catch (_) {}
     return out;

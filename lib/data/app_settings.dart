@@ -1,21 +1,25 @@
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../core/lang.dart';
 import '../core/platform/platform_detector.dart' show PlatformDetector;
 
 /// One accent for the app: progress, the visor and a remote's ring. (These were whole looks, each
 /// with its own coloured background. The ids are the same, so a saved choice keeps its colour;
 /// the background is black, or the artwork's light: widgets/ambient.dart.)
 class AppTheme {
-  const AppTheme(this.id, this.name, this.blurb, this.color, {this.solidColor, this.solidBlurb});
+  const AppTheme(this.id, this._name, this._blurb, this.color, {this.solidColor, String? solidBlurb}) : _solidBlurb = solidBlurb;
   final String id;
-  final String name;
-  final String blurb;
+  final String _name;
+  String get name => tr(_name);
+  final String _blurb;
+  String get blurb => tr(_blurb);
   final Color color;
 
   /// In the Solid style ([AppSettings.themeStyle]): its own colour and words, where they differ.
   final Color? solidColor;
-  final String? solidBlurb;
+  final String? _solidBlurb;
+  String? get solidBlurb => _solidBlurb == null ? null : tr(_solidBlurb);
 
   /// Its colour and words in the style picked.
   Color get swatch => AppSettings.solidStyle ? (solidColor ?? color) : color;
@@ -57,6 +61,9 @@ class AppSettings {
   static final avatarLabel = Setting<String?>('profile.avatarLabel', null);
 
   // Appearance
+  /// The interface's language: '' (the device's, where there is a file for it) or a file's name
+  /// in assets/lang ('en', 'ar', 'id'). Read through Lang (core/lang.dart).
+  static final language = Setting<String>('look.language', '');
   static final themeId = Setting<String>('look.theme', 'cineaniplex');
   static AppTheme get theme => appThemes.firstWhere((t) => t.id == themeId.value, orElse: () => appThemes.first);
 
@@ -74,6 +81,38 @@ class AppSettings {
   /// 'black', 'white', or a colour of your own in six hex digits. Read through pageColour
   /// (core/theme.dart).
   static final pageBack = Setting<String>('look.back', '');
+
+  /// Settings > Appearance > Ambient light: the light behind the pages (widgets/ambient.dart), in
+  /// percent of how CineAniPlex draws it (100: as it comes): how bright, how far down the page, how
+  /// rich its colours, how soft; and how much it moves (0: still).
+  static final ambientPower = Setting<int>('look.ambient.light', 100);
+  static final ambientReach = Setting<int>('look.ambient.reach', 100);
+  static final ambientRich = Setting<int>('look.ambient.rich', 100);
+  static final ambientSoft = Setting<int>('look.ambient.soft', 100);
+  static final ambientDrift = Setting<int>('look.ambient.drift', 0);
+
+  /// Colours of your own in that light: '' (the artwork's), 'accent', or six hex digits; a second
+  /// one for the far corner ('' the same); and how much of them there is over the artwork's (100:
+  /// nothing else).
+  static final ambientColour = Setting<String>('look.ambient.colour', '');
+  static final ambientColour2 = Setting<String>('look.ambient.colour2', '');
+  static final ambientColourAmount = Setting<int>('look.ambient.colourAmount', 60);
+
+  static final List<Setting<Object?>> ambientLook = [ambientPower, ambientReach, ambientRich, ambientSoft, ambientDrift, ambientColour, ambientColour2, ambientColourAmount];
+
+  /// The same for the glow in a video's black bars ([ambientLight], mpv/extras/picture_effects.dart),
+  /// and how much it fades toward the edge of the screen (0: not at all).
+  static final glowPower = Setting<int>('play.ambient.light', 100);
+  static final glowRich = Setting<int>('play.ambient.rich', 100);
+  static final glowSoft = Setting<int>('play.ambient.soft', 100);
+  static final glowFade = Setting<int>('play.ambient.fade', 0);
+  static final glowColour = Setting<String>('play.ambient.colour', '');
+  static final glowColourAmount = Setting<int>('play.ambient.colourAmount', 60);
+
+  static final List<Setting<Object?>> glowLook = [glowPower, glowRich, glowSoft, glowFade, glowColour, glowColourAmount];
+
+  /// Live TV's times of day on the 12-hour clock ("5:05 PM"), read through guideTime.
+  static final clock12 = Setting<bool>('live.clock12', false);
 
   /// Liquid Glass over whichever style is picked (core/liquid.dart).
   static final liquidGlass = Setting<bool>('look.liquid', false);
@@ -162,6 +201,9 @@ class AppSettings {
   static final homeAddonRows = Setting<bool>('look.home.addonRows', true);
   static final homePluginRows = Setting<bool>('look.home.pluginRows', true);
 
+  /// Settings > Appearance > Home: Continue watching as a row each for films, series and anime.
+  static final homeContinueKinds = Setting<bool>('look.home.continueKinds', false);
+
   static final homeNames = Setting<bool>('look.home.names', defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
 
   /// A film's page lists every film of its series in release order, in a Franchise tab of its
@@ -203,12 +245,10 @@ class AppSettings {
   // Stremio addons you installed (JSON list; their links can hold your debrid keys, so they
   // travel only to your own account)
   static final addons = Setting<String>('addons.list', '[]');
-  static final showAdultHomeCatalogs = Setting<bool>('addons.adultHome', true);
+  static final showAdultHomeCatalogs = Setting<bool>('addons.adultHome', false);
 
-  /// User Sources Only (Issue #5): hides built-in film, anime, manga, and novel scrapers so only
-  /// user-installed JS plugins, Stremio addons, media servers, IPTV, and local libraries run.
-  static const bool defaultUserSourcesOnly = bool.fromEnvironment('USER_SOURCES_ONLY');
-  static final userSourcesOnly = Setting<bool>('sources.userOnly', defaultUserSourcesOnly);
+  // Your own Plex, Jellyfin and Emby servers' rows on Home (Servers > Accounts)
+  static final serverRows = Setting<bool>('servers.homeRows', true);
 
   // Playback
   static final streamingMode = Setting<bool>('play.streaming', true);
@@ -255,6 +295,9 @@ class AppSettings {
   /// usual one: Downloads/CineAniPlex on a computer, the app's own on a phone or TV). On Android a
   /// USB drive's or memory card's folder for CineAniPlex.
   static final downloadFolder = Setting<String>('device.downloadFolder', '');
+
+  /// Where the popped-out player was left on this device's screens (Pip).
+  static final popoutPlace = Setting<String>('device.popout.place', '');
 
   /// Settings > Appearance > Smooth motion (an Android phone or tablet): the screen's fastest
   /// refresh rate, 90 or 120 Hz, while CineAniPlex is in front (core/platform/smooth_motion.dart).
@@ -315,6 +358,15 @@ class AppSettings {
 
   // Subtitles
   static final subtitleLanguage = Setting<String>('subs.lang', 'English');
+
+  /// The languages you understand, by name with commas between ('English,Arabic'), read through
+  /// Understood (data/playback/understood.dart). With any picked, subtitles start by themselves
+  /// only when what is heard is in none of them; '' (none picked): whatever is heard.
+  static final understood = Setting<String>('subs.understood', '');
+
+  /// And when you do understand it: the video's own subtitles for the parts spoken in another
+  /// language, or for its signs.
+  static final foreignParts = Setting<bool>('subs.foreignParts', true);
   // A downloaded subtitle lined up with the video's own subtitles, when it has some
   static final autoSyncSubtitles = Setting<bool>('subs.autoSync', true);
   // ...and also by the words spoken in the film (Whisper, on this device, after its model is
@@ -390,10 +442,14 @@ class AppSettings {
   // phone's home screen; a Mac's window covered, minimised or hidden). Off: it stays in the
   // app. Read by Pip (mpv/extras/pip.dart).
   static final autoPip = Setting<bool>('device.autoPip', true);
+  // How much of a video loads ahead, and how much there has to be before it goes on after a stop
+  // to load (0: automatic). See playback/player_buffer.dart.
+  static final bufferSize = Setting<String>('device.buffer', 'auto');
+  static final bufferWait = Setting<int>('device.bufferWait', 0);
   static final preferExternalPlayer = Setting<bool>('device.externalPlayer', false);
   static final externalPlayerName = Setting<String>('device.externalPlayerName', '');
   static final volumeLevelling = Setting<bool>('play.levelling', false);
-  static final upscaler = Setting<String>('play.upscaler', 'none');
+  static final upscaler = Setting<String>('play.upscaler', 'auto');
   static final ambientLight = Setting<bool>('play.ambient', false);
 
   /// Your Party profile shows your library (My List, liked songs, public playlists, artists).
@@ -474,21 +530,21 @@ class AppSettings {
   static final usageCount = Setting<bool>('device.usageCount', true);
 
   static List<Setting<Object?>> get _all => [
-        displayName, avatarUrl, avatarLabel, themeId, themeMode, themeStyle, pageBack, liquidGlass, ...glassLook, glassQuality, glassKeep, glassTv, glassTvQuality, phoneNav, uiScale, navOrder, navOff,
-        homeCards, homeCardSize, homeHero, homeCategories, homeLogos, homeNames, homeAddonRows, homePluginRows, franchise, detailsPage, trailerAuto, unreleased, playerLook,
-        addons, userSourcesOnly, showAdultHomeCatalogs, streamingMode, autoNext, autoplayBest, autoplayOrder, autoplayRest, hideCamStreams, autoSourceSwap, reportedBadStreams, autoSubtitles, avoidSoftwareAv1, seekSeconds, skipButtonsOff, p2pStreaming, sourceOrder, sourcesOff, sourcesAllAtOnce, trackAniList, trackAniListManga, trackRewatches, simklScrobble, simklList, simklHistory,
+        displayName, avatarUrl, avatarLabel, language, themeId, themeMode, themeStyle, pageBack, ...ambientLook, liquidGlass, ...glassLook, glassQuality, glassKeep, glassTv, glassTvQuality, phoneNav, uiScale, navOrder, navOff,
+        homeCards, homeCardSize, homeHero, homeCategories, homeLogos, homeNames, homeAddonRows, homePluginRows, serverRows, homeContinueKinds, franchise, detailsPage, trailerAuto, unreleased, playerLook,
+        addons, showAdultHomeCatalogs, streamingMode, autoNext, autoplayBest, autoplayOrder, autoplayRest, hideCamStreams, autoSourceSwap, reportedBadStreams, autoSubtitles, avoidSoftwareAv1, seekSeconds, skipButtonsOff, p2pStreaming, sourceOrder, sourcesOff, sourcesAllAtOnce, trackAniList, trackAniListManga, trackRewatches, simklScrobble, simklList, simklHistory,
         traktScrobble, traktList, traktHistory, wetrakrScrobble, wetrakrList, wetrakrHistory,
         subtitleLanguage, autoSyncSubtitles, subtitleSyncAi, subtitleSyncMemory, subtitleSize, subtitleColor, subtitleHdrPeak,
         subtitleBackground, subtitleFont, subtitleBold, subtitleItalic, subtitleBackColor, subtitleOutline, subtitleOutlineColor,
         subtitleShadow, subtitleShadowColor, subtitleBlur, subtitleSpacing, subtitleTop, subtitleLift, subtitleOnPicture, subtitleAss,
-        audioDelayMs, audioPassthrough, audioChannels, hdrOutput, matchRefreshRate, playerEngine, mpvHandOver, tvConverter, videoDecoding, leanMotion, frameTiming, renderer, pictureShape, playSideways, autoPip, preferExternalPlayer, externalPlayerName, volumeLevelling,
-        upscaler, ambientLight, partyLibrary, musicAutoplay, debridProvider, debridOn, syncDebridKeys, addonsAutoUpdate, updateAuto, updateSkipped, addonsRefreshed,
+        audioDelayMs, audioPassthrough, audioChannels, hdrOutput, matchRefreshRate, playerEngine, mpvHandOver, bufferSize, bufferWait, tvConverter, videoDecoding, leanMotion, frameTiming, renderer, pictureShape, playSideways, autoPip, preferExternalPlayer, externalPlayerName, volumeLevelling,
+        upscaler, ambientLight, ...glowLook, clock12, understood, foreignParts, partyLibrary, musicAutoplay, debridProvider, debridOn, syncDebridKeys, addonsAutoUpdate, updateAuto, updateSkipped, addonsRefreshed,
         hideSpoilers, hideCopyAndDownload, disableTorrentDebrid, disableLiveTvSources,
         torrentMemory, torrentPreload, torrentConnections, torrentUpload, torrentTrackers, publicTrackers, myListGrid, myListSort, partyMembers, partySounds, partyMuted, animeAdult, animeAudio,
         usenetAllowPrivate, usenetSearchUserAgent, usenetDownloadUserAgent, usenetFallback, usenetFallbackMax, usenetHoleFilling, usenetMaxMissing,
         usenetMaxConsecutiveMissing, usenetPrefetch, usenetCacheNzb, usenetFastMkv, usenetFastNzb, usenetPrewarm, usenetProfile, usenetReadAhead, usenetMaxConnections,
         dns, dnsUrl, discord, discordTitles, gamepad, usageCount,
-        preferredQuality, autoNextSeconds, audioLanguage, audioServers, downloadFolder, smoothMotion, videoBrightness, contentWarning, lastSources,
+        preferredQuality, autoNextSeconds, audioLanguage, audioServers, downloadFolder, popoutPlace, smoothMotion, videoBrightness, contentWarning, lastSources,
       ];
 
   static Future<void> initialize() async {

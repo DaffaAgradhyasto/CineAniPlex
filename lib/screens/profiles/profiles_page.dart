@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/lang.dart';
 import '../../core/layout.dart';
 import '../../core/theme.dart';
 import '../../core/tv_theme.dart';
@@ -64,7 +65,7 @@ class _WhoIsWatchingPageState extends State<WhoIsWatchingPage> {
 
   String get _youName {
     final n = AppSettings.displayName.value.trim();
-    return n.isEmpty || n == 'Guest' ? 'You' : n;
+    return n.isEmpty || n == 'Guest' ? tr('You') : n;
   }
 
   static Route<void> _fade(Widget page) => PageRouteBuilder(
@@ -100,7 +101,7 @@ class _WhoIsWatchingPageState extends State<WhoIsWatchingPage> {
       debugPrint('Profiles: switching: $e');
       if (!mounted) return;
       setState(() => _switching = null);
-      showToast(context, Text("Couldn't switch to ${p.name}", style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)), icon: Icons.error_outline_rounded);
+      showToast(context, Text(tr("Couldn't switch to {name}", {'name': p.name}), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)), icon: Icons.error_outline_rounded);
       return;
     }
     if (mounted) _home();
@@ -192,16 +193,16 @@ class _WhoIsWatchingPageState extends State<WhoIsWatchingPage> {
                         children: [
                           Image.asset('assets/brand/cineaniplex_mark.png', width: phone ? 42 : (tv ? 48 : 52), height: phone ? 42 : (tv ? 48 : 52), fit: BoxFit.contain),
                           SizedBox(height: phone ? 18 : (tv ? 14 : 26)),
-                          Text(
-                            _manage ? 'Manage profiles' : "Who's watching?",
+                          ownText(
+                            _manage ? tr('Manage profiles') : tr("Who's watching?"),
                             textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: phone ? 28 : (tv ? 40 : 40), fontWeight: FontWeight.w800, letterSpacing: -1, color: CineAniPlexColors.text),
+                            style: TextStyle(fontSize: phone ? 28 : (tv ? 40 : 40), fontWeight: FontWeight.w800, letterSpacing: tracking(-1), color: CineAniPlexColors.text),
                           ),
                           const SizedBox(height: 10),
-                          Text(
+                          ownText(
                             _manage
-                                ? 'Pick a profile to rename it, change its colour or remove it'
-                                : 'Everyone gets their own Continue watching, lists, settings and connected services',
+                                ? tr('Pick a profile to rename it, change its colour or remove it')
+                                : tr('Everyone gets their own Continue watching, lists, settings and connected services'),
                             textAlign: TextAlign.center,
                             style: TextStyle(fontSize: tv ? 15 : 14, color: CineAniPlexColors.textDim, height: 1.35),
                           ),
@@ -225,7 +226,7 @@ class _WhoIsWatchingPageState extends State<WhoIsWatchingPage> {
                                     onTap: () => _pick(p),
                                     onHold: () => _edit(p),
                                   ),
-                                if (more) _Tile(name: 'Add profile', size: size, add: true, onTap: _add),
+                                if (more) _Tile(name: tr('Add profile'), size: size, add: true, onTap: _add),
                               ],
                             ),
                           ),
@@ -238,7 +239,7 @@ class _WhoIsWatchingPageState extends State<WhoIsWatchingPage> {
                               children: [
                                 PillButton(
                                   icon: _manage ? Icons.check_rounded : Icons.edit_outlined,
-                                  label: _manage ? 'Done' : 'Manage profiles',
+                                  label: _manage ? tr('Done') : tr('Manage profiles'),
                                   onTap: () => setState(() => _manage = !_manage),
                                 ),
                                 if (_manage && Profiles.list.value.length > 1)
@@ -246,7 +247,7 @@ class _WhoIsWatchingPageState extends State<WhoIsWatchingPage> {
                                     valueListenable: Profiles.ask,
                                     builder: (context, ask, _) => PillButton(
                                       icon: ask ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
-                                      label: 'Ask when CineAniPlex opens',
+                                      label: tr('Ask when CineAniPlex opens'),
                                       onTap: () => Profiles.setAsk(!ask),
                                     ),
                                   ),
@@ -255,7 +256,7 @@ class _WhoIsWatchingPageState extends State<WhoIsWatchingPage> {
                           ),
                           if (tv && !_manage) ...[
                             const SizedBox(height: 14),
-                            Text('Hold OK on a profile to change it', style: TextStyle(fontSize: 13, color: CineAniPlexColors.textFaint)),
+                            Text(tr('Hold OK on a profile to change it'), style: TextStyle(fontSize: 13, color: CineAniPlexColors.textFaint)),
                           ],
                         ],
                       ),
@@ -276,8 +277,8 @@ class _WhoIsWatchingPageState extends State<WhoIsWatchingPage> {
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
                       SizedBox.square(dimension: tv ? 40 : 34, child: CircularProgressIndicator(strokeWidth: 3, color: CineAniPlexColors.accent)),
                       const SizedBox(height: 22),
-                      Text(
-                        _switching == null ? '' : 'Switching to ${_switching!}',
+                      ownText(
+                        _switching == null ? '' : tr('Switching to {switching}', {'switching': _switching!}),
                         style: TextStyle(fontSize: tv ? 22 : 19, fontWeight: FontWeight.w700, color: CineAniPlexColors.text),
                       ),
                     ]),
@@ -328,7 +329,7 @@ class _Tile extends StatelessWidget {
       onTap: onTap,
       onLongPress: onHold,
       focusNode: focusNode,
-      tooltip: add ? 'Add profile' : (editing ? 'Edit $name' : name),
+      tooltip: add ? tr('Add profile') : (editing ? tr('Edit {name}', {'name': name}) : name),
       focusRadius: size * .16,
       focusInset: const EdgeInsets.only(bottom: 38),
       builder: (context, hovered, pressed) => SizedBox(
@@ -374,7 +375,7 @@ class _Tile extends StatelessWidget {
                           )
                         else if (!editing)
                           Center(
-                            child: Text(
+                            child: ownText(
                               name.characters.first.toUpperCase(),
                               style: TextStyle(
                                 fontSize: size * .46,
@@ -403,7 +404,7 @@ class _Tile extends StatelessWidget {
             const SizedBox(height: 12),
             SizedBox(
               height: 26,
-              child: Text(
+              child: ownText(
                 name,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -512,19 +513,19 @@ class _ProfileDialogState extends State<_ProfileDialog> {
       context: context,
       useRootNavigator: true,
       builder: (context) => _Box(
-        title: 'Remove ${p.name}?',
+        title: tr('Remove {name}?', {'name': p.name}),
         body: [
-          Text(
+          ownText(
             [
-              'Its Continue watching, lists, history, settings and sign-ins go with it. This can\'t be undone.',
-              if (inUse && other != null) 'You\'re watching as ${p.name} now, so CineAniPlex switches to ${other.name} first.',
+              tr('Its Continue watching, lists, history, settings and sign-ins go with it. This can\'t be undone.'),
+              if (inUse && other != null) tr('You\'re watching as {name} now, so CineAniPlex switches to {name2} first.', {'name': p.name, 'name2': other.name}),
             ].join('\n\n'),
             style: TextStyle(color: CineAniPlexColors.textDim, height: 1.4),
           ),
         ],
         actions: [
-          PillButton(icon: Icons.close_rounded, label: 'Keep it', onTap: () => Navigator.of(context).pop(false)),
-          PillButton(primary: true, icon: Icons.delete_outline_rounded, label: 'Remove', onTap: () => Navigator.of(context).pop(true)),
+          PillButton(icon: Icons.close_rounded, label: tr('Keep it'), onTap: () => Navigator.of(context).pop(false)),
+          PillButton(primary: true, icon: Icons.delete_outline_rounded, label: tr('Remove'), onTap: () => Navigator.of(context).pop(true)),
         ],
       ),
     );
@@ -537,13 +538,13 @@ class _ProfileDialogState extends State<_ProfileDialog> {
     final from = Profiles.current?.name ?? widget.youName;
     final canRemove = p != null && Profiles.list.value.length > 1;
     return _Box(
-      title: _new ? 'Add a profile' : 'Edit ${p!.name}',
+      title: _new ? tr('Add a profile') : tr('Edit {name}', {'name': p!.name}),
       body: [
         TextField(
           controller: _name,
           maxLength: 20,
           textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(labelText: 'Name', counterText: ''),
+          decoration: InputDecoration(labelText: tr('Name'), counterText: ''),
           onSubmitted: (_) => _save(),
         ),
         const SizedBox(height: 18),
@@ -627,13 +628,13 @@ class _ProfileDialogState extends State<_ProfileDialog> {
           Text(_mediaError!, style: const TextStyle(fontSize: 12, color: Color(0xFFFF8A8C))),
         ],
         const SizedBox(height: 18),
-        Text('Colour', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: CineAniPlexColors.textDim)),
+        Text(tr('Colour'), style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: CineAniPlexColors.textDim)),
         const SizedBox(height: 10),
         DpadRail(
           child: Wrap(spacing: 10, runSpacing: 10, children: [
             for (var i = 0; i < Profiles.colors.length; i++)
               Pressable(
-                tooltip: 'Colour ${i + 1}',
+                tooltip: tr('Colour {n}', {'n': i + 1}),
                 focusRadius: 99,
                 onTap: () => setState(() => _color = i),
                 builder: (context, hovered, _) => Container(
@@ -657,7 +658,7 @@ class _ProfileDialogState extends State<_ProfileDialog> {
               Icon(_copy ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded, color: _copy ? CineAniPlexColors.accent : CineAniPlexColors.textDim),
               const SizedBox(width: 10),
               Expanded(
-                child: Text("Start with $from's settings and addons (not their history or sign-ins)",
+                child: Text(tr("Start with {from}'s settings and addons (not their history or sign-ins)", {'from': from}),
                     style: TextStyle(fontSize: 13.5, color: hovered ? CineAniPlexColors.text : CineAniPlexColors.textDim)),
               ),
             ]),
@@ -665,9 +666,9 @@ class _ProfileDialogState extends State<_ProfileDialog> {
         ],
       ],
       actions: [
-        if (canRemove) PillButton(icon: Icons.delete_outline_rounded, label: 'Remove', onTap: _remove),
-        PillButton(icon: Icons.close_rounded, label: 'Cancel', onTap: () => Navigator.of(context).pop()),
-        PillButton(primary: true, icon: Icons.check_rounded, label: _new ? 'Add' : 'Save', onTap: _save),
+        if (canRemove) PillButton(icon: Icons.delete_outline_rounded, label: tr('Remove'), onTap: _remove),
+        PillButton(icon: Icons.close_rounded, label: tr('Cancel'), onTap: () => Navigator.of(context).pop()),
+        PillButton(primary: true, icon: Icons.check_rounded, label: _new ? tr('Add') : tr('Save'), onTap: _save),
       ],
     );
   }
@@ -684,7 +685,7 @@ class _Box extends StatelessWidget {
   Widget build(BuildContext context) => CineAniPlexAlertDialog(
     backgroundColor: CineAniPlexColors.surfaceHi,
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
-    title: Text(title, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+    title: ownText(title, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
     content: SizedBox(width: 440, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: body)),
     actions: [DpadRail(child: Wrap(spacing: 10, runSpacing: 10, alignment: WrapAlignment.end, children: actions))],
   );

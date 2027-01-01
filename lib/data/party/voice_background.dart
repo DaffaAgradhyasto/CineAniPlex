@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 
+import '../../core/lang.dart';
+
 @pragma('vm:entry-point')
 void _voiceTask() => FlutterForegroundTask.setTaskHandler(_VoiceTask());
 
@@ -28,8 +30,8 @@ class VoiceBackground {
       FlutterForegroundTask.init(
         androidNotificationOptions: AndroidNotificationOptions(
           channelId: 'cineaniplex_voice',
-          channelName: 'Voice chat',
-          channelDescription: 'Keeps Party voice going while CineAniPlex is in the background',
+          channelName: tr('Voice chat'),
+          channelDescription: tr('Keeps Party voice going while CineAniPlex is in the background'),
         ),
         iosNotificationOptions: const IOSNotificationOptions(),
         foregroundTaskOptions: ForegroundTaskOptions(eventAction: ForegroundTaskEventAction.nothing(), allowWakeLock: true, allowWifiLock: true),
@@ -41,8 +43,8 @@ class VoiceBackground {
       await FlutterForegroundTask.startService(
         serviceId: 717,
         serviceTypes: [ForegroundServiceTypes.microphone],
-        notificationTitle: 'CineAniPlex voice',
-        notificationText: "You're in a voice call",
+        notificationTitle: tr('CineAniPlex voice'),
+        notificationText: tr("You're in a voice call"),
         callback: _voiceTask,
       );
     } catch (_) {

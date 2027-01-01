@@ -440,7 +440,19 @@ jobs:
           ok=0
           for attempt in 1 2 3 4 5; do
             rm -f CineAniPlex-macos.dmg
-            if hdiutil create -format ULMO -srcfolder dmg-staging -volname "CineAniPlex" CineAniPlex-macos.dmg; then
+            if made=
+          for attempt in 1 2 3; do
+            rm -f CineAniPlex-macos.dmg
+            if hdiutil create -format ULMO -srcfolder dmg-staging -volname "CineAniPlex" CineAniPlex-macos.dmg; then made=yes; break; fi
+            sleep 20
+          done
+          if [ -z "$made" ]; then
+            echo "::warning::hdiutil create kept failing; making the image without mounting it."
+            rm -f CineAniPlex-macos.dmg plain.dmg
+            hdiutil makehybrid -hfs -hfs-volume-name "CineAniPlex" -o plain.dmg dmg-staging
+            hdiutil convert plain.dmg -format ULMO -o CineAniPlex-macos.dmg
+          fi
+          hdiutil verify CineAniPlex-macos.dmg; then
               ok=1
               break
             fi

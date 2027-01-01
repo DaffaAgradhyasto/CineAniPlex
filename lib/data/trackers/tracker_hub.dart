@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/lang.dart';
 import '../../core/logs/app_logger.dart';
 import '../anime/anilist.dart' show Anime;
 import '../app_settings.dart';
@@ -109,7 +110,10 @@ class TrackerHub {
       await LibraryImport.follow();
       await WatchedSync.pull(on: _watchedOn);
     }));
-    _lifecycle ??= AppLifecycleListener(onResume: () => unawaited(WatchedSync.pull(on: _watchedOn)));
+    _lifecycle ??= AppLifecycleListener(onResume: () async {
+      await LibraryImport.follow();
+      await WatchedSync.pull(on: _watchedOn);
+    });
   }
 
   /// The updates waiting, what was counted, and each service's sign-in.
@@ -147,8 +151,9 @@ class TrackerHub {
     await _readAll();
   }
 
-  /// Whether watched and unwatched go both ways with [id]: signed in, "Scrobble what I watch" on.
-  static bool _watchedOn(TrackerId id) => _scrobblers.contains(id) && _live(id) && _enabled(id);
+  /// Whether what is watched goes both ways with [id]: signed in, "Scrobble what I watch" on (for
+  /// AniList, "Update AniList progress").
+  static bool _watchedOn(TrackerId id) => (_scrobblers.contains(id) || id == TrackerId.anilist) && _live(id) && _enabled(id);
 
   static void _set(TrackerId id, TrackerState Function(TrackerState s) change) {
     final all = {...states.value};
@@ -401,7 +406,7 @@ class TrackerHub {
       if (finished) _viaHistory(id, s);
       if (wetrakr && action != 'start') _closeLater(s, pct, finished: finished);
     } catch (e) {
-      _failed(id, "Couldn't reach ${id.label}", what: action, error: e);
+      _failed(id, tr("Couldn't reach {label}", {'label': id.label}), what: action, error: e);
       if (finished) _viaHistory(id, s);
       if (wetrakr && action != 'start') _closeLater(s, pct, finished: finished);
     }
@@ -656,7 +661,7 @@ class TrackerHub {
           final t = await TokenStore.read(id);
           if (t == null || (t.refresh == null && t.expiresWithin(Duration.zero))) throw const TrackerAuthException();
           final manga = await _aniListManga(t, '${item.data['m']}', '${item.data['t'] ?? ''}');
-          if (manga == null) throw const TrackerSkipException('Not on AniList', unmatched: true);
+          if (manga == null) throw TrackerSkipException(tr('Not on AniList'), unmatched: true);
           await AniListTracker.applyChapter(t, mediaId: manga, chapter: _int(item.data['c']));
         case (TrackerId.simkl, 'watched') when refs.isNotEmpty:
           await SimklTracker.addHistory(refs, at);
@@ -715,7 +720,7 @@ class TrackerHub {
     } catch (e) {
       // offline, or the connection dropped
       Outbox.later(item);
-      _set(id, (s) => s.copyWith(note: 'Offline'));
+      _set(id, (s) => s.copyWith(note: tr('Offline')));
       appLogger.w('Trackers: ${id.label} ${item.kind} not sent yet (${e.runtimeType})');
     }
   }
@@ -747,7 +752,7 @@ class TrackerHub {
       }
     }
     if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
-      throw const LoopbackException("Couldn't open your browser");
+      throw LoopbackException(tr("Couldn't open your browser"));
     }
   }
 
@@ -783,7 +788,7 @@ class TrackerHub {
     final cid = TrackerKeys.anilistClientId;
     final q = await LoopbackAuth.start('anilist', fragment: true, openBrowser: () => _open(AniListTracker.authorizeUrl(cid)));
     final token = q['access_token'];
-    if (token == null || token.isEmpty) throw const LoopbackException("AniList didn't send a sign-in back");
+    if (token == null || token.isEmpty) throw LoopbackException(tr("AniList didn't send a sign-in back"));
     return _connected(TrackerId.anilist, await AniListTracker.finishSignIn(token, cid));
   }
 
@@ -794,7 +799,7 @@ class TrackerHub {
   static Future<String> connectAniListToken(String raw) async {
     final cid = _anilistPasteClientId;
     final token = extractAniListToken(raw);
-    if (token.isEmpty) throw const LoopbackException('Paste a valid AniList token first');
+    if (token.isEmpty) throw LoopbackException(tr('Paste a valid AniList token first'));
     return _connected(TrackerId.anilist, await AniListTracker.finishSignIn(token, cid));
   }
 

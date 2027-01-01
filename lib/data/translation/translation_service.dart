@@ -7,6 +7,7 @@ import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
 
+import '../../core/lang.dart';
 import '../../models/translation/translation_models.dart';
 import 'local_llama_ffi.dart';
 import 'local_model_manager.dart';
@@ -56,7 +57,7 @@ class AiTranslationService {
   }) async {
     if (texts.isEmpty) return const [];
     if (!AiTranslationSettings.hasCredentialsFor(provider)) {
-      throw StateError('${provider.label} requires an API key in Settings > Reading > AI translation.');
+      throw StateError(tr('{label} requires an API key in Settings > Reading > AI translation.', {'label': provider.label}));
     }
 
     if (provider == TranslationProvider.localGguf && LocalModelManager.instance.activePath.value.isEmpty) {
@@ -179,11 +180,11 @@ class AiTranslationService {
             .get(Uri.parse(pageUrl), headers: mergedHeaders)
             .timeout(const Duration(seconds: 20));
         if (resp.statusCode != 200 || resp.bodyBytes.isEmpty) {
-          return MangaPageTranslationFailure('Failed to download page image (HTTP ${resp.statusCode})');
+          return MangaPageTranslationFailure(tr('Failed to download page image (HTTP {statusCode})', {'statusCode': resp.statusCode}));
         }
         bytes = resp.bodyBytes;
       } catch (e) {
-        return MangaPageTranslationFailure('Could not download page image: $e');
+        return MangaPageTranslationFailure(tr('Could not download page image: {e}', {'e': e}));
       }
     }
 
@@ -199,7 +200,9 @@ class AiTranslationService {
           ? await _callGeminiVision(endpoint, mimeType, b64, prompt)
           : await _callOpenAiVision(endpoint, mimeType, b64, prompt);
 
-      final regions = parseMangaVisionRegions(rawText);
+      final regions = readMangaVisionRegions(rawText);
+      // (not kept: an answer that can't be read isn't a page without words, and asking again helps)
+      if (regions == null) return MangaPageTranslationFailure(tr('Invalid JSON response from {label}', {'label': endpoint.provider.label}));
       if (pageUrl.isNotEmpty) {
         await TranslationCache.putMangaPage(pageUrl, targetLang: targetLang, regions: regions);
       }
@@ -219,7 +222,7 @@ class AiTranslationService {
     await AiTranslationSettings.reloadIfNeeded();
     final key = (apiKey ?? AiTranslationSettings.apiKeyFor(provider)).trim();
     if (provider.requiresKey && key.isEmpty) {
-      throw StateError('${provider.label} requires an API key.');
+      throw StateError(tr('{label} requires an API key.', {'label': provider.label}));
     }
     final translated = await _translateChunk(
       const ['Hello world'],
@@ -355,6 +358,28 @@ class AiTranslationService {
     return out;
   }
 
+  /// [text] in [to], by Google's public translator. A long one (an actor's story) goes in parts,
+  /// cut between paragraphs or sentences.
+  Future<String> google(String text, String to) async {
+    const most = 4000;
+    if (text.length <= most) return _googleSingle(text, sourceLang: 'auto', targetLang: to);
+    final out = StringBuffer();
+    var rest = text;
+    while (rest.isNotEmpty) {
+      var cut = rest.length;
+      if (cut > most) {
+        cut = rest.lastIndexOf('\n', most) + 1;
+        if (cut < most ~/ 2) cut = rest.lastIndexOf('. ', most) + 2;
+        if (cut < most ~/ 2) cut = most;
+      }
+      final part = rest.substring(0, cut), said = part.trimRight();
+      if (said.isNotEmpty) out.write(await _googleSingle(said, sourceLang: 'auto', targetLang: to));
+      out.write(part.substring(said.length));
+      rest = rest.substring(cut);
+    }
+    return out.toString();
+  }
+
   Future<String> _googleSingle(
     String text, {
     required String sourceLang,
@@ -481,10 +506,10 @@ class AiTranslationService {
       throw Exception('Gemini HTTP ${resp.statusCode}: ${_extractHttpError(resp.body)}');
     }
     final decoded = jsonDecode(resp.body);
-    if (decoded is! Map) throw Exception('Invalid Gemini response');
+    if (decoded is! Map) throw Exception(tr('Invalid Gemini response'));
     final candidates = decoded['candidates'];
     if (candidates is! List || candidates.isEmpty) {
-      throw Exception('Gemini returned no translation candidates');
+      throw Exception(tr('Gemini returned no translation candidates'));
     }
     final first = candidates.first;
     final content = first is Map ? first['content'] : null;
@@ -507,7 +532,7 @@ class AiTranslationService {
     required String userPrompt,
     required double temperature,
   }) async {
-    final body = jsonEncode({
+    final resp = await _postChat(provider, baseUrl, apiKey, {
       'model': model,
       'messages': [
         {'role': 'system', 'content': systemPrompt},
@@ -515,14 +540,7 @@ class AiTranslationService {
       ],
       'temperature': temperature,
       'stream': false,
-    });
-    final resp = await _client
-        .post(
-          Uri.parse('$baseUrl/chat/completions'),
-          headers: _openAiHeaders(provider, apiKey),
-          body: body,
-        )
-        .timeout(const Duration(seconds: 45));
+    }, ollama: _ollamaNoThinking);
 
     return _parseOpenAiResponse(provider, resp);
   }
@@ -534,7 +552,7 @@ class AiTranslationService {
     String prompt,
   ) async {
     final baseUrl = normalizeOpenAiBaseUrl(endpoint.provider, endpoint.baseUrl);
-    final body = jsonEncode({
+    final resp = await _postChat(endpoint.provider, baseUrl, endpoint.apiKey, {
       'model': endpoint.model,
       'messages': [
         {
@@ -551,17 +569,58 @@ class AiTranslationService {
       'temperature': 0.2,
       'max_tokens': 4096,
       'stream': false,
-    });
-    final resp = await _client
-        .post(
-          Uri.parse('$baseUrl/chat/completions'),
-          headers: _openAiHeaders(endpoint.provider, endpoint.apiKey),
-          body: body,
-        )
-        .timeout(const Duration(seconds: 45));
+    }, ollama: const {..._ollamaNoThinking, 'response_format': _mangaShape});
 
     return _parseOpenAiResponse(endpoint.provider, resp);
   }
+
+  /// Posts [body] to a chat completions server, with [ollama]'s extras for Ollama. Another server
+  /// set up in its place may refuse one of them: it is asked again without.
+  Future<http.Response> _postChat(
+    TranslationProvider provider,
+    String baseUrl,
+    String apiKey,
+    Map<String, dynamic> body, {
+    required Map<String, dynamic> ollama,
+  }) async {
+    Future<http.Response> send(Map<String, dynamic> b) => _client
+        .post(Uri.parse('$baseUrl/chat/completions'), headers: _openAiHeaders(provider, apiKey), body: jsonEncode(b))
+        .timeout(_patience(provider));
+    if (provider != TranslationProvider.ollama) return send(body);
+    final resp = await send({...body, ...ollama});
+    return resp.statusCode == 400 || resp.statusCode == 422 ? send(body) : resp;
+  }
+
+  /// How long an answer may take. A model of your own is read from the disk before its first word,
+  /// and writes a whole chunk at the pace of the computer it is on.
+  static Duration _patience(TranslationProvider provider) => Duration(seconds: provider == TranslationProvider.ollama ? 240 : 45);
+
+  /// Ollama lets a model that can think do so unless told not to: a chunk then takes several times
+  /// as long and reads no better, and a manga page's answer can run out before it starts.
+  static const _ollamaNoThinking = {'reasoning_effort': 'none'};
+
+  /// The answer [buildMangaVisionPrompt] asks for, as a schema Ollama holds the model to: small
+  /// models drop a name or a bracket now and then, and the whole page was lost to it.
+  static const _mangaShape = {
+    'type': 'json_schema',
+    'json_schema': {
+      'name': 'bubbles',
+      'schema': {
+        'type': 'array',
+        'items': {
+          'type': 'object',
+          'properties': {
+            'ymin': {'type': 'integer'},
+            'xmin': {'type': 'integer'},
+            'ymax': {'type': 'integer'},
+            'xmax': {'type': 'integer'},
+            'text': {'type': 'string'},
+          },
+          'required': ['ymin', 'xmin', 'ymax', 'xmax', 'text'],
+        },
+      },
+    },
+  };
 
   Map<String, String> _openAiHeaders(TranslationProvider provider, String apiKey) => {
         'Content-Type': 'application/json',
@@ -577,10 +636,10 @@ class AiTranslationService {
       throw Exception('${provider.label} HTTP ${resp.statusCode}: ${_extractHttpError(resp.body)}');
     }
     final decoded = jsonDecode(resp.body);
-    if (decoded is! Map) throw Exception('Invalid JSON response from ${provider.label}');
+    if (decoded is! Map) throw Exception(tr('Invalid JSON response from {label}', {'label': provider.label}));
     final choices = decoded['choices'];
     if (choices is! List || choices.isEmpty) {
-      throw Exception('${provider.label} returned no choices');
+      throw Exception(tr('{label} returned no choices', {'label': provider.label}));
     }
     final msg = choices.first is Map ? (choices.first as Map)['message'] : null;
     final content = msg is Map ? msg['content'] : null;
@@ -623,7 +682,7 @@ class AiTranslationService {
 
   static String _extractHttpError(String body) {
     final clean = body.trim();
-    if (clean.isEmpty) return 'Empty response';
+    if (clean.isEmpty) return tr('Empty response');
     try {
       final decoded = jsonDecode(clean);
       if (decoded is Map) {
@@ -891,8 +950,12 @@ class AiTranslationService {
   }
 
   /// Parses Vision LLM JSON output (`box_2d` or `ymin/xmin/ymax/xmax`) into clamped regions.
-  static List<MangaTranslatedRegion> parseMangaVisionRegions(String rawText) {
-    if (rawText.trim().isEmpty) return const [];
+  static List<MangaTranslatedRegion> parseMangaVisionRegions(String rawText) => readMangaVisionRegions(rawText) ?? const [];
+
+  /// [parseMangaVisionRegions], with null for an answer that can't be read (nothing, words instead
+  /// of JSON, one cut off half way): only `[]` means a page with no text on it.
+  static List<MangaTranslatedRegion>? readMangaVisionRegions(String rawText) {
+    if (rawText.trim().isEmpty) return null;
     final payload = _extractJsonPayloadSubstring(rawText);
     try {
       final decoded = jsonDecode(payload);
@@ -901,10 +964,10 @@ class AiTranslationService {
         list = decoded;
       } else if (decoded is Map) {
         final inner = decoded['regions'] ?? decoded['bubbles'] ?? decoded['items'] ?? decoded['translations'];
-        if (inner is! List) return const [];
+        if (inner is! List) return null;
         list = inner;
       } else {
-        return const [];
+        return null;
       }
 
       final out = <MangaTranslatedRegion>[];
@@ -941,9 +1004,10 @@ class AiTranslationService {
           text: text,
         ));
       }
-      return out;
+      // (things in it, and not one with words and a place: another answer than was asked for)
+      return out.isEmpty && list.isNotEmpty ? null : out;
     } catch (_) {
-      return const [];
+      return null;
     }
   }
 
@@ -1002,6 +1066,8 @@ class AiTranslationService {
     if (s.endsWith('/chat/completions')) {
       s = s.substring(0, s.length - '/chat/completions'.length);
     }
+    // (Ollama says its address without the /v1 its chat completions are under)
+    if (provider == TranslationProvider.ollama && (Uri.tryParse(s)?.path ?? '').isEmpty) s = '$s/v1';
     return s;
   }
 

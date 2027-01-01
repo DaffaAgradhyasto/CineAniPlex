@@ -253,36 +253,7 @@ class Updater extends ChangeNotifier {
     error = null;
     notifyListeners();
     try {
-      // (the minute in the address keeps a cache in between from answering with an old file)
-      final stamp = DateTime.now().millisecondsSinceEpoch ~/ 60000;
-      // each place in turn; one that doesn't answer, or answers with something the release key
-      // didn't sign, is passed over for the next
-      UpdateInfo? found;
-      Object? last;
-      for (final url in manifestUrls) {
-        try {
-          final got = await Future.wait([
-            netClient.get(Uri.parse('$url?t=$stamp'), headers: const {'Cache-Control': 'no-cache'}),
-            netClient.get(Uri.parse('$url.sig?t=$stamp'), headers: const {'Cache-Control': 'no-cache'}),
-          ]).timeout(const Duration(seconds: 12));
-          if (got[0].statusCode != 200 || got[1].statusCode != 200) throw const HttpException('not there');
-          final Uint8List signature;
-          try {
-            signature = base64.decode(got[1].body.replaceAll(RegExp(r'\s'), ''));
-          } catch (_) {
-            throw const _Untrusted();
-          }
-          if (!updateSignatureIsValid(got[0].bodyBytes, signature)) throw const _Untrusted();
-          found = UpdateInfo.fromJson(json.decode(utf8.decode(got[0].bodyBytes)) as Map<String, dynamic>);
-          break;
-        } catch (e) {
-          // what's remembered is the most telling failure: a file that failed the check, over
-          // one that couldn't be read, over a place that didn't answer
-          if (e is _Untrusted || (e is FormatException && last is! _Untrusted) || last == null) last = e;
-        }
-      }
-      if (found == null) throw last ?? const HttpException('not there');
-      info = found;
+      info = await findList(manifestUrls);
       checkedAt = DateTime.now();
       stage = newer != null ? UpdateStage.available : UpdateStage.upToDate;
     } on _Untrusted {
@@ -297,6 +268,42 @@ class Updater extends ChangeNotifier {
     }
     notifyListeners();
     return newer;
+  }
+
+  /// Fetches the signed manifest from [addresses]: tries primary first, and if unreachable or
+  /// unverified, queries all mirrors in parallel and selects the newest valid version.
+  @visibleForTesting
+  static Future<UpdateInfo> findList(List<String> addresses, {String publicKey = updatePublicKey}) async {
+    final stamp = DateTime.now().millisecondsSinceEpoch ~/ 60000;
+    Object? last;
+    Future<UpdateInfo?> ask(String url) async {
+      try {
+        final got = await Future.wait([
+          netClient.get(Uri.parse('$url?t=$stamp'), headers: const {'Cache-Control': 'no-cache'}),
+          netClient.get(Uri.parse('$url.sig?t=$stamp'), headers: const {'Cache-Control': 'no-cache'}),
+        ]).timeout(const Duration(seconds: 12));
+        if (got[0].statusCode != 200 || got[1].statusCode != 200) throw const HttpException('not there');
+        final Uint8List signature;
+        try {
+          signature = base64.decode(got[1].body.replaceAll(RegExp(r'\s'), ''));
+        } catch (_) {
+          throw const HttpException('no signature there');
+        }
+        if (!updateSignatureIsValid(got[0].bodyBytes, signature, publicKey: publicKey)) throw const _Untrusted();
+        return UpdateInfo.fromJson(json.decode(utf8.decode(got[0].bodyBytes)) as Map<String, dynamic>);
+      } catch (e) {
+        if (e is _Untrusted || (e is FormatException && last is! _Untrusted) || last == null) last = e;
+        return null;
+      }
+    }
+
+    var found = addresses.isEmpty ? null : await ask(addresses.first);
+    if (found == null) {
+      for (final u in await Future.wait(addresses.skip(1).map(ask))) {
+        if (u != null && (found == null || compareVersions(u.version, found.version) > 0)) found = u;
+      }
+    }
+    return found ?? (throw last ?? const HttpException('not there'));
   }
 
   /// "Not this one": the automatic check stops offering [version].
@@ -379,6 +386,7 @@ class Updater extends ChangeNotifier {
       try {
         final rq = await client.getUrl(Uri.parse(url));
         rq.headers.removeAll(HttpHeaders.acceptEncodingHeader);
+        rq.headers.set(HttpHeaders.userAgentHeader, 'CineAniPlex/${current.isEmpty ? '1' : current}');
         final res = await rq.close().timeout(const Duration(seconds: 30));
         if (res.statusCode != 200) {
           await res.drain<void>().catchError((Object _) {});

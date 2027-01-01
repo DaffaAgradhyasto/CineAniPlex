@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.6.5+34
+version: 1.7.0+35
 
 environment:
   sdk: ^3.13.1
@@ -174,6 +174,8 @@ flutter:
     # Go Noto (OFL, from upstream): the default subtitle font; covers almost every script, and the
     # only fonts libass can reach on Android. The Hangul file fills in Korean syllables.
     - assets/fonts/
+    # The interface's texts, one file per language (22 languages, auto-matches device locale)
+    - assets/lang/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images
@@ -194,6 +196,16 @@ flutter:
     - family: Go Noto Current-Regular
       fonts:
         - asset: assets/fonts/go-noto-current-regular.ttf
+    # Inter has no Arabic letters: IBM Plex Sans Arabic (OFL) covers Arabic on every platform
+    - family: IBM Plex Sans Arabic
+      fonts:
+        - asset: assets/fonts/IBMPlexSansArabic-Regular.ttf
+        - asset: assets/fonts/IBMPlexSansArabic-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/IBMPlexSansArabic-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/IBMPlexSansArabic-Bold.ttf
+          weight: 700
 
   # To add custom fonts to your application, add a fonts section here,
   # in this "flutter" section. Each entry in this list should have a

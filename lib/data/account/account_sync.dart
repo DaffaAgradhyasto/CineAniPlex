@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:pocketbase/pocketbase.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/lang.dart';
 import 'account.dart';
 import 'lan_sync_bus.dart';
 import '../party/realtime_hub.dart';
@@ -190,7 +191,7 @@ class AccountSync {
   static Future<void> _merge() async {
     final user = _user;
     if (user == null) return;
-    status.value = 'Syncing…';
+    status.value = tr('Syncing…');
     try {
       final pid = _profileId;
       final rows = await _col.getFullList(batch: 500, query: {'profile': pid});
@@ -263,9 +264,9 @@ class AccountSync {
       _saveKnown();
       if (_user != user) return;
       await _subscribe();
-      status.value = 'Synced';
+      status.value = tr('Synced');
     } catch (e) {
-      if (_user == user) status.value = _offline(e) ? 'Offline · will sync when back' : 'Sync paused';
+      if (_user == user) status.value = _offline(e) ? tr('Offline · will sync when back') : tr('Sync paused');
     }
   }
 
@@ -442,9 +443,9 @@ class AccountSync {
       await _pushMany(ups);
       _saveKnown();
       LanSyncBus.notify(kind: kind, profile: _profileId);
-      status.value = 'Synced';
+      status.value = tr('Synced');
     } catch (e) {
-      status.value = _offline(e) ? 'Offline · will sync when back' : 'Sync paused';
+      status.value = _offline(e) ? tr('Offline · will sync when back') : tr('Sync paused');
     }
   }
 
