@@ -137,6 +137,7 @@ class MainActivity : FlutterActivity() {
       liveSpeechActive = false
       liveSpeechChannel?.invokeMethod("onUnavailable", null)
     }
+  }
 
   private var pendingStorage: MethodChannel.Result? = null
 
