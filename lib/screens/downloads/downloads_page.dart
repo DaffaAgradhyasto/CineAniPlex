@@ -546,7 +546,7 @@ Future<void> _listen(BuildContext context, List<DownloadItem> saved, {int? chapt
 Future<bool> _delete(BuildContext context, List<DownloadItem> items, {String? title}) async {
   final one = items.length == 1 ? items.first : null;
   final coming = one != null && one.state != DownloadState.done;
-  final ok = await showVyseDialog<bool>(
+  final ok = await showCineAniPlexDialog<bool>(
     context: context,
     useRootNavigator: true,
     builder: (ctx) => CineAniPlexAlertDialog(
@@ -590,7 +590,7 @@ Future<bool> _delete(BuildContext context, List<DownloadItem> items, {String? ti
 Future<String?> _menu(BuildContext card, Offset? at, List<(String, IconData, String)> items) {
   final box = card.findRenderObject();
   final p = InterfaceScale.inApp(at ?? (box is RenderBox && box.hasSize ? box.localToGlobal(box.size.center(Offset.zero)) : Offset.zero));
-  return showVyseMenu<String>(
+  return showCineAniPlexMenu<String>(
     context: card,
     // (on a phone, above the navbar)
     useRootNavigator: true,
@@ -684,7 +684,7 @@ Future<void> _reveal(BuildContext context, String path, {required bool folder}) 
     }
   } catch (_) {}
   if (ok || !context.mounted) return;
-  await showVyseDialog<void>(
+  await showCineAniPlexDialog<void>(
     context: context,
     useRootNavigator: true,
     builder: (ctx) => CineAniPlexAlertDialog(

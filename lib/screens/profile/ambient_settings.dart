@@ -219,7 +219,7 @@ class _LightColour extends StatelessWidget {
   );
 
   Future<void> _own(BuildContext context, String now) async {
-    final v = await showVyseDialog<String>(context: context, builder: (context) => _ColourDialog(start: now));
+    final v = await showCineAniPlexDialog<String>(context: context, builder: (context) => _ColourDialog(start: now));
     if (v != null) setting.set(v);
   }
 }
@@ -259,7 +259,7 @@ class _UnderstoodRow extends StatelessWidget {
             subtitle: mine.isEmpty
                 ? tr("Pick yours and subtitles come on by themselves only when what's spoken is in none of them")
                 : tr('{languages}. Anything else starts with {subtitles} subtitles', {'languages': [for (final l in mine) tr(l)].join(', '), 'subtitles': tr(AppSettings.subtitleLanguage.value)}),
-            trailing: _Pill(mine.isEmpty ? tr('Choose') : tr('Change'), () => showVyseDialog<void>(context: context, useRootNavigator: true, builder: (_) => const _UnderstoodDialog())),
+            trailing: _Pill(mine.isEmpty ? tr('Choose') : tr('Change'), () => showCineAniPlexDialog<void>(context: context, useRootNavigator: true, builder: (_) => const _UnderstoodDialog())),
           ),
           if (mine.isNotEmpty) ...[
             Divider(height: 1, thickness: 1, color: CineAniPlexColors.stroke),

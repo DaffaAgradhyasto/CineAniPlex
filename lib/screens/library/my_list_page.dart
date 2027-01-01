@@ -881,7 +881,7 @@ Future<void> _held(BuildContext context, Media m, WatchEntry? p, {required bool 
       ownText(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
     ]),
   );
-  final choice = await showVyseMenu<String>(
+  final choice = await showCineAniPlexMenu<String>(
     context: context,
     useRootNavigator: true,
     color: CineAniPlexColors.surfaceHi,

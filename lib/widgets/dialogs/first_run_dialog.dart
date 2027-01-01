@@ -35,7 +35,7 @@ Future<void> askFirstRun() async {
       } while (rootNavigatorKey.currentState?.canPop() ?? true);
       final context = rootNavigatorKey.currentContext;
       if (context == null || !context.mounted) return;
-      await showVyseDialog<void>(
+      await showCineAniPlexDialog<void>(
         context: context,
         barrierDismissible: false,
         barrierColor: Colors.black.withValues(alpha: .6),

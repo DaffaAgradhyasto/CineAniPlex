@@ -602,7 +602,10 @@ class CineAniPlexWordmark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Text.rich(
-    showToast(context, Text(tr("Couldn't open Telegram. Join at https://t.me/+A-frD90yXPQ4OTg1"), style: const TextStyle(fontSize: 13)), icon: Icons.error_outline);
+        const TextSpan(children: [
+          TextSpan(text: 'Cine', style: TextStyle(color: Colors.white)),
+          TextSpan(text: 'Ani', style: TextStyle(color: Color(0xFFFF2E43))),
+          TextSpan(text: 'Plex', style: TextStyle(color: Colors.white)),
         ]),
         maxLines: 1,
         softWrap: false,

@@ -221,11 +221,11 @@ class PartyAlerts {
     if (LinuxTv.isTv || AppleTv.isTv) return;
     try {
       await _notes.initialize(
-        settings: const InitializationSettings(
-          android: AndroidInitializationSettings('ic_notification'),
-          windows: WindowsInitializationSettings(appName: 'CineAniPlex', appUserModelId: 'CineAniPlex.CineAniPlex', guid: '6f1d3c2a-8b4e-4f7a-9c5d-2e8b1a7f3d64'),
-          iOS: DarwinInitializationSettings(requestAlertPermission: false, requestBadgePermission: false, requestSoundPermission: false),
-          macOS: DarwinInitializationSettings(requestAlertPermission: false, requestBadgePermission: false, requestSoundPermission: false),
+        settings: InitializationSettings(
+          android: const AndroidInitializationSettings('ic_notification'),
+          windows: const WindowsInitializationSettings(appName: 'CineAniPlex', appUserModelId: 'CineAniPlex.CineAniPlex', guid: '6f1d3c2a-8b4e-4f7a-9c5d-2e8b1a7f3d64'),
+          iOS: const DarwinInitializationSettings(requestAlertPermission: false, requestBadgePermission: false, requestSoundPermission: false),
+          macOS: const DarwinInitializationSettings(requestAlertPermission: false, requestBadgePermission: false, requestSoundPermission: false),
           // Linux: without this the plugin refuses to start and there are no notifications at all
           linux: LinuxInitializationSettings(defaultActionName: tr('Open')),
         ),
