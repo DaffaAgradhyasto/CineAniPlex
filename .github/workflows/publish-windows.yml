@@ -102,6 +102,10 @@ jobs:
             --label "Installer" \
             --version "${{ inputs.version }}" \
             --github-url "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/download/v${{ inputs.version }}/CineAniPlex-Setup.exe" \
+            --chunk-mb 8 \
+            --timeout 45 \
+            --max-retries 2 \
+            --github-fallback \
             --out-json "$PWD/dist/release_manifest.jsonl"
 
           python scripts/upload_telegram_release.py \
@@ -111,6 +115,10 @@ jobs:
             --label "Portable zip" \
             --version "${{ inputs.version }}" \
             --github-url "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/download/v${{ inputs.version }}/CineAniPlex-Windows.zip" \
+            --chunk-mb 8 \
+            --timeout 45 \
+            --max-retries 2 \
+            --github-fallback \
             --out-json "$PWD/dist/release_manifest.jsonl"
 
       - name: Upload D1 manifest JSONL artifact
