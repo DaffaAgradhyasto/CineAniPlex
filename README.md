@@ -10,7 +10,7 @@
 <p align="center">
   <a href="https://www.cineaniplex.my.id/apps">Website</a> ·
   <a href="https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest">Downloads</a> ·
-  <a href="https://t.me/+A-frD90yXPQ4OTg1">Discord</a>
+  <a href="https://t.me/+A-frD90yXPQ4OTg1">Telegram</a>
 </p>
 
 <p align="center">
