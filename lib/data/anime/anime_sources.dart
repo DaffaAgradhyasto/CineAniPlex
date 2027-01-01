@@ -1259,19 +1259,17 @@ const _hanimuSite = 'https://hanimu.tv';
 
 String _hanimuSlug(String s) => s
     .toLowerCase()
-    .replaceAll(RegExp(r'[''`]'), '')
+    .replaceAll(RegExp(r"[''`]"), '')
     .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), '-')
     .replaceAll(RegExp(r'^-+|-+$'), '');
 
 Future<AnimeStream?> _hanimu(Anime a, int episode) async {
   final titles = _adultTitles(a);
-  // 1. try constructing the slug directly from each title
   for (final t in titles) {
     final slug = '${_hanimuSlug(t)}-$episode';
     final stream = await _hanimuTrySlug(slug);
     if (stream != null) return stream;
   }
-  // 2. try shorter forms (before a colon or parenthesis)
   for (final t in titles) {
     for (final q in _searches(t).skip(1).take(2)) {
       final slug = '${_hanimuSlug(q)}-$episode';
@@ -1285,13 +1283,12 @@ Future<AnimeStream?> _hanimu(Anime a, int episode) async {
 Future<AnimeStream?> _hanimuTrySlug(String slug) async {
   try {
     final html = await _get('$_hanimuSite/hentai/$slug', referer: '$_hanimuSite/');
-    // the SSR page has JSON-LD with contentUrl pointing to the HLS stream
     final ld = RegExp(r'"contentUrl"\s*:\s*"(https://hanimu\.tv/stream/[^"]+/master\.m3u8)"').firstMatch(html)?.group(1);
     if (ld == null) return null;
-    // credits skip (the site's /api/skips/ endpoint)
     List<Segment> segments = const [];
     try {
-      final skip = json.decode(await _get('$_hanimuSite/api/skips/$slug', referer: '$_hanimuSite/hentai/$slug',
+      final skip = json.decode(await _get('$_hanimuSite/api/skips/$slug',
+          referer: '$_hanimuSite/hentai/$slug',
           headers: const {'Accept': 'application/json'}));
       if (skip is Map) {
         segments = [
@@ -1300,7 +1297,6 @@ Future<AnimeStream?> _hanimuTrySlug(String slug) async {
         ];
       }
     } catch (_) {}
-    // the master alone: its sound is a track of its own, so a quality's own playlist is silent
     return AnimeStream(
       _source('Hanimu', ld, '$_hanimuSite/', _hanimuSite),
       segments: segments,
