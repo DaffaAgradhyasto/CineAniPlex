@@ -11,6 +11,11 @@ on:
         description: 'Version number (without v prefix)'
         required: true
         default: '1.1.9'
+      telegram_only:
+        description: 'Skip build/zip/exe and upload existing GitHub Release Windows assets to Telegram on Ubuntu'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -18,6 +23,7 @@ permissions:
 
 jobs:
   publish-windows:
+    if: ${{ !inputs.telegram_only }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -63,28 +69,49 @@ jobs:
           }
           gh release upload $tag "$PWD\dist\CineAniPlex-Setup.exe" "$PWD\dist\CineAniPlex-Windows.zip" --clobber
 
+  telegram-register-windows:
+    needs: publish-windows
+    if: ${{ !cancelled() && (needs.publish-windows.result == 'success' || inputs.telegram_only) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Download Windows assets from GitHub Releases v${{ inputs.version }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$PWD/dist"
+          gh release download "v${{ inputs.version }}" -p "CineAniPlex-Setup.exe" -p "CineAniPlex-Windows.zip" -D "$PWD/dist" --clobber
+          ls -lh "$PWD/dist"
+
       - name: Upload both Windows files to Telegram Bot API & register in cineaniplex.my.id
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
-          python scripts/upload_telegram_release.py `
-            --file "$PWD\dist\CineAniPlex-Setup.exe" `
-            --slug "CineAniPlex-Setup.exe" `
-            --platform "windows" `
-            --label "Installer" `
-            --version "${{ inputs.version }}" `
-            --github-url "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/download/v${{ inputs.version }}/CineAniPlex-Setup.exe" `
-            --out-json "$PWD\dist\release_manifest.jsonl"
+          set -euo pipefail
+          python scripts/upload_telegram_release.py \
+            --file "$PWD/dist/CineAniPlex-Setup.exe" \
+            --slug "CineAniPlex-Setup.exe" \
+            --platform "windows" \
+            --label "Installer" \
+            --version "${{ inputs.version }}" \
+            --github-url "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/download/v${{ inputs.version }}/CineAniPlex-Setup.exe" \
+            --out-json "$PWD/dist/release_manifest.jsonl"
 
-          python scripts/upload_telegram_release.py `
-            --file "$PWD\dist\CineAniPlex-Windows.zip" `
-            --slug "CineAniPlex-Windows.zip" `
-            --platform "windows" `
-            --label "Portable zip" `
-            --version "${{ inputs.version }}" `
-            --github-url "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/download/v${{ inputs.version }}/CineAniPlex-Windows.zip" `
-            --out-json "$PWD\dist\release_manifest.jsonl"
+          python scripts/upload_telegram_release.py \
+            --file "$PWD/dist/CineAniPlex-Windows.zip" \
+            --slug "CineAniPlex-Windows.zip" \
+            --platform "windows" \
+            --label "Portable zip" \
+            --version "${{ inputs.version }}" \
+            --github-url "https://github.com/DaffaAgradhyasto/CineAniPlex/releases/download/v${{ inputs.version }}/CineAniPlex-Windows.zip" \
+            --out-json "$PWD/dist/release_manifest.jsonl"
 
       - name: Upload D1 manifest JSONL artifact
         if: always()
