@@ -16,7 +16,7 @@
 <p align="center">
   <a href="https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest"><img alt="Latest version" src="https://img.shields.io/github/v/release/DaffaAgradhyasto/CineAniPlex?label=version&color=ffa53a"></a>
   <a href="LICENSE"><img alt="Licence: GPL-3.0" src="https://img.shields.io/badge/licence-GPL--3.0-ffa53a"></a>
-  <a href="https://t.me/+A-frD90yXPQ4OTg1"><img alt="Telegram" src="https://img.shields.io/badge/Discord-join-ffa53a"></a>
+  <a href="https://t.me/+A-frD90yXPQ4OTg1"><img alt="Telegram" src="https://img.shields.io/badge/-join-ffa53a"></a>
 </p>
 
 <p align="center"><img src="branding/screenshots/home.webp" alt="CineAniPlex's home screen" width="100%"></p>
@@ -211,7 +211,7 @@ The whole app works with the arrow keys, Enter and Escape, so a keyboard, a remo
 | Linux | A recent desktop distribution | AppImages for x86-64 and ARM64 |
 | iOS | 15.5 | Unsigned IPA |
 
-Windows and Android are the two I build on my own PC and use every day, so they are the most tested. The macOS, iOS and Linux builds compile, package and are published with every release, but they have had far less use so far. If one of them misbehaves for you, tell me on Discord or open an issue. That is how they get better.
+Windows and Android are the two I build on my own PC and use every day, so they are the most tested. The macOS, iOS and Linux builds compile, package and are published with every release, but they have had far less use so far. If one of them misbehaves for you, tell me on Telgram or open an issue. That is how they get better.
 
 Two things worth knowing about Linux: on Wayland the video is its own surface under the interface, and on X11 (or when a compositor refuses that surface) the app falls back to drawing the video into a texture.
 
@@ -450,7 +450,7 @@ The private half of the release key is not in this repository and never will be.
 
 ## Help, bugs and ideas
 
-The [Discord server](https://t.me/+A-frD90yXPQ4OTg1) is the fastest way to reach me and the other people using the app. Bugs and requests can also go in this project's issues. For a bug, say which platform, which version (Settings, About) and what you were playing from: a built-in source, an addon, a torrent, a debrid link, live TV or your own server. Most problems turn out to depend on that.
+The [Telgram server](https://t.me/+A-frD90yXPQ4OTg1) is the fastest way to reach me and the other people using the app. Bugs and requests can also go in this project's issues. For a bug, say which platform, which version (Settings, About) and what you were playing from: a built-in source, an addon, a torrent, a debrid link, live TV or your own server. Most problems turn out to depend on that.
 
 Merge requests are welcome. Small and focused ones get looked at soonest.
 
