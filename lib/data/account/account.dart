@@ -3,9 +3,11 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:pocketbase/pocketbase.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/lang.dart';
 import '../app_settings.dart';
 import '../net.dart';
 import '../server_config.dart';
@@ -88,6 +90,8 @@ class Account {
   static final deviceBanned = ValueNotifier<bool>(false);
   static final deviceMuted = ValueNotifier<bool>(false);
   static Timer? _heartbeatTimer;
+  static Timer? _refreshTimer;
+  static Future<bool>? _refreshInFlight;
   static const _key = 'cineaniplex.auth';
   static const _deviceIdKey = 'device.install_id';
   static const _deepLink = MethodChannel('cineaniplex/deep_link');
@@ -99,8 +103,9 @@ class Account {
     final prefs = await SharedPreferences.getInstance();
     pb = PocketBase(
       accountServer,
-      // gets through even where the local DNS won't answer for the server's name
-      httpClientFactory: resilientClient,
+      // gets through even where the local DNS won't answer for the server's name,
+      // and never leaks a Cloudflare-signed JWT 401 from a failover host.
+      httpClientFactory: () => _CineAuthClient(resilientClient()),
       authStore: AsyncAuthStore(
         save: (data) => prefs.setString(_key, data),
         initial: prefs.getString(_key),
@@ -113,24 +118,80 @@ class Account {
     for (final s in [AppSettings.displayName, AppSettings.avatarUrl, AppSettings.avatarLabel]) {
       s.addListener(_schedulePush);
     }
-    // Refresh the saved session; only a real "no longer valid" signs out, not being offline.
+    // Refresh the saved session on primary only; never wipe login on failover/offline/403/404.
     if (pb.authStore.isValid) {
-      final usedBase = accountServer;
-      unawaited(
-        pb.collection('users').authRefresh().then((_) {
-          ServerRouter.reportSuccess(usedBase);
-        }, onError: (Object e) {
-          if (e is ClientException && (e.statusCode == 401 || e.statusCode == 403 || e.statusCode == 404)) {
-            pb.authStore.clear();
-          } else if (e is ClientException) {
-            ServerRouter.reportFailure(usedBase, statusCode: e.statusCode);
-          } else {
-            ServerRouter.reportFailure(usedBase);
-          }
-        }),
-      );
+      unawaited(_silentRefresh(clearOnPrimary401: false));
     }
+    _refreshTimer?.cancel();
+    _refreshTimer = Timer.periodic(const Duration(hours: 6), (_) {
+      if (pb.authStore.token.isNotEmpty && _jwtExpiresWithin(pb.authStore.token, const Duration(days: 10))) {
+        unawaited(_silentRefresh(clearOnPrimary401: false));
+      }
+    });
     _bindDeepLinks();
+  }
+
+  static bool _jwtExpiresWithin(String token, Duration window) {
+    final parts = token.split('.');
+    if (parts.length != 3) return false;
+    try {
+      final norm = base64Url.normalize(parts[1]);
+      final payload = json.decode(utf8.decode(base64Url.decode(norm)));
+      if (payload is! Map || payload['exp'] is! num) return false;
+      final expMs = (payload['exp'] as num).toInt() * 1000;
+      return expMs - DateTime.now().millisecondsSinceEpoch <= window.inMilliseconds;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Single-flight silent JWT refresh pinned to [primaryAccountServer].
+  /// Returns true if a valid token is now stored.
+  static Future<bool> _silentRefresh({bool clearOnPrimary401 = false}) {
+    final existing = _refreshInFlight;
+    if (existing != null) return existing;
+    final token = pb.authStore.token;
+    if (token.isEmpty) return Future.value(false);
+    final f = () async {
+      final client = resilientClient();
+      try {
+        final res = await client
+            .post(
+              Uri.parse('$primaryAccountServer/api/collections/users/auth-refresh'),
+              headers: {
+                'Authorization': token,
+                'Content-Type': 'application/json',
+              },
+            )
+            .timeout(const Duration(seconds: 15));
+        if (res.statusCode == 200) {
+          final j = json.decode(res.body) as Map<String, dynamic>;
+          final nextTok = j['token'] as String?;
+          final rec = j['record'];
+          if (nextTok != null && nextTok.isNotEmpty && rec is Map) {
+            pb.authStore.save(nextTok, RecordModel.fromJson(Map<String, dynamic>.from(rec)));
+            ServerRouter.reportSuccess(primaryAccountServer);
+            return true;
+          }
+          return false;
+        }
+        if (res.statusCode == 401 && clearOnPrimary401) {
+          pb.authStore.clear();
+          return false;
+        }
+        if (res.statusCode == 429 || res.statusCode >= 500) {
+          ServerRouter.reportFailure(primaryAccountServer, statusCode: res.statusCode);
+        }
+        return false;
+      } catch (_) {
+        return false;
+      } finally {
+        client.close();
+        _refreshInFlight = null;
+      }
+    }();
+    _refreshInFlight = f;
+    return f;
   }
 
   /// Listens for `cineaniplex://auth?code=...` deep links returned from Google OAuth on mobile.
@@ -427,6 +488,9 @@ class Account {
     if (code('oldPassword') != null) return 'Your current password is wrong.';
     if (code('password') != null) return 'Passwords need at least 8 characters.';
     if (signingIn && e.statusCode == 400) return 'Wrong email, username or password.';
+    if (e.statusCode == 401 && signedIn) {
+      return tr('Session reconnecting. Please try again.');
+    }
     final msg = e.response['message'];
     return msg is String && msg.isNotEmpty ? msg : 'Something went wrong. Try again.';
   }
@@ -459,7 +523,7 @@ class Account {
                 'deviceId': deviceId,
                 'label': label,
                 'platform': kIsWeb ? 'web' : defaultTargetPlatform.name,
-                'appVersion': '1.6.0',
+                'appVersion': '1.7.1',
               }),
             )
             .timeout(const Duration(seconds: 10));
@@ -476,4 +540,78 @@ class Account {
       }
     } catch (_) {}
   }
+}
+
+/// Keeps authenticated PocketBase calls rock-solid across failover:
+/// - Never lets a failover server without the matching JWT secret return a bogus "Sign in first." 401
+///   (immediately retries on [primaryAccountServer]).
+/// - Never drops a logged-in user on a transient 401: attempts one silent refresh and retries once.
+class _CineAuthClient extends http.BaseClient {
+  _CineAuthClient(this._inner);
+  final http.Client _inner;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final hasAuth = request.headers.keys.any((k) => k.toLowerCase() == 'authorization' && (request.headers[k]?.isNotEmpty ?? false));
+    final path = request.url.path;
+    final isAuthEndpoint = path.contains('/auth-refresh') || path.contains('/auth-with-password') || path.contains('/api/auth/');
+    final canRetry = request is http.Request;
+    final savedBody = canRetry ? request.bodyBytes : null;
+    final savedHeaders = Map<String, String>.from(request.headers);
+
+    final res = await _inner.send(request);
+    if (res.statusCode != 401 || !hasAuth || isAuthEndpoint || !canRetry) {
+      return res;
+    }
+
+    // Drain original 401 response body before retrying.
+    await res.stream.drain<void>().catchError((Object _) {});
+
+    // 1. If we hit a failover host whose JWT secret may differ from primary, retry on primary first.
+    final origBase = '${request.url.scheme}://${request.url.authority}';
+    if (!ServerRouter.isPrimary(origBase)) {
+      final primaryUri = Uri.parse(primaryAccountServer).replace(
+        path: request.url.path,
+        query: request.url.hasQuery ? request.url.query : null,
+      );
+      final retryReq = http.Request(request.method, primaryUri)
+        ..headers.addAll(savedHeaders)
+        ..bodyBytes = savedBody!;
+      final retryRes = await _inner.send(retryReq);
+      if (retryRes.statusCode != 401 && retryRes.statusCode < 500) {
+        ServerRouter.reportSuccess(primaryAccountServer);
+        return retryRes;
+      }
+      if (retryRes.statusCode != 401) return retryRes;
+      await retryRes.stream.drain<void>().catchError((Object _) {});
+    }
+
+    // 2. Try one single-flight silent token refresh on primary, then replay once.
+    final refreshed = await Account._silentRefresh(clearOnPrimary401: false);
+    final freshToken = Account.pb.authStore.token;
+    if (refreshed && freshToken.isNotEmpty) {
+      final replayUri = Uri.parse(primaryAccountServer).replace(
+        path: request.url.path,
+        query: request.url.hasQuery ? request.url.query : null,
+      );
+      final replayReq = http.Request(request.method, replayUri)
+        ..headers.addAll(savedHeaders)
+        ..headers['Authorization'] = freshToken
+        ..bodyBytes = savedBody!;
+      return _inner.send(replayReq);
+    }
+
+    // Replay original once on primary so caller gets accurate response instead of stale failover 401.
+    final finalUri = Uri.parse(primaryAccountServer).replace(
+      path: request.url.path,
+      query: request.url.hasQuery ? request.url.query : null,
+    );
+    final finalReq = http.Request(request.method, finalUri)
+      ..headers.addAll(savedHeaders)
+      ..bodyBytes = savedBody!;
+    return _inner.send(finalReq);
+  }
+
+  @override
+  void close() => _inner.close();
 }

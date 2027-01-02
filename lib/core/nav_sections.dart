@@ -45,6 +45,7 @@ const navItems = [
   NavItem('audiobooks', 'Audiobooks', Icons.headphones_outlined, Icons.headphones_rounded),
   NavItem('radio', 'Radio', Icons.radio_outlined, Icons.radio_rounded),
   NavItem('live', 'Live TV', Icons.live_tv_outlined, Icons.live_tv_rounded),
+  NavItem('webcams', 'Webcams', Icons.videocam_outlined, Icons.videocam_rounded),
 ];
 
 NavItem navItem(String id) => navItems.firstWhere((s) => s.id == id, orElse: () => navItems.first);

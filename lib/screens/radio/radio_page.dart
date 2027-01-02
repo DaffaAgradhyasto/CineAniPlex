@@ -34,7 +34,11 @@ class _RadioPageState extends State<RadioPage> {
 
   RadioCategory _category = RadioCategory.featured;
   String _searchQuery = '';
+  ({String name, String code, int count})? _country;
+  List<({String name, String code, int count})> _countries = const [];
   bool _loading = false;
+  bool _loadingMore = false;
+  bool _hasMore = false;
   String? _error;
   List<RadioStation> _stations = const [];
 
@@ -42,6 +46,9 @@ class _RadioPageState extends State<RadioPage> {
   void initState() {
     super.initState();
     _loadCategory(_category);
+    RadioService.instance.fetchCountries().then((list) {
+      if (mounted) setState(() => _countries = list);
+    }).catchError((Object _) {});
   }
 
   @override
@@ -54,7 +61,9 @@ class _RadioPageState extends State<RadioPage> {
   Future<void> _loadCategory(RadioCategory category, {bool forceRefresh = false}) async {
     setState(() {
       _category = category;
+      _country = null;
       _searchQuery = '';
+      _hasMore = false;
       if (_searchCtrl.text.isNotEmpty) _searchCtrl.clear();
       _error = null;
       _loading = !_isLocal(category);
@@ -62,7 +71,7 @@ class _RadioPageState extends State<RadioPage> {
     if (_isLocal(category)) return;
     try {
       final list = await RadioService.instance.browse(category, forceRefresh: forceRefresh);
-      if (!mounted || _category != category || _searchQuery.isNotEmpty) return;
+      if (!mounted || _category != category || _country != null || _searchQuery.isNotEmpty) return;
       setState(() {
         _stations = list;
         _loading = false;
@@ -76,16 +85,74 @@ class _RadioPageState extends State<RadioPage> {
     }
   }
 
+  Future<void> _pickCountry() async {
+    if (_countries.isEmpty) {
+      try {
+        _countries = await RadioService.instance.fetchCountries();
+      } catch (_) {}
+    }
+    if (!mounted || _countries.isEmpty) return;
+    final picked = await showCineAniPlexDialog<({String name, String code, int count})>(
+      context: context,
+      builder: (_) => _RadioCountryDialog(countries: _countries, selected: _country?.code),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _country = picked;
+      _searchQuery = '';
+      _loading = true;
+      _error = null;
+      _hasMore = false;
+    });
+    try {
+      final list = await RadioService.instance.browseByCountry(picked.code, offset: 0, limit: 120);
+      if (!mounted || _country?.code != picked.code) return;
+      setState(() {
+        _stations = list;
+        _hasMore = list.length >= 120;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _error = tr("{label} didn't load. Check your connection and try again.", {'label': picked.name});
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _loadMore() async {
+    if (_loadingMore || !_hasMore) return;
+    setState(() => _loadingMore = true);
+    try {
+      final offset = _stations.length;
+      final more = _searchQuery.isNotEmpty
+          ? await RadioService.instance.search(_searchQuery, countryCode: _country?.code, offset: offset, limit: 120)
+          : _country != null
+              ? await RadioService.instance.browseByCountry(_country!.code, offset: offset, limit: 120)
+              : const <RadioStation>[];
+      if (!mounted) return;
+      setState(() {
+        _stations = RadioService.dedupeStations([..._stations, ...more]);
+        _hasMore = more.length >= 120;
+        _loadingMore = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadingMore = false);
+    }
+  }
+
   Future<void> _runSearch(String raw) async {
     final q = raw.trim();
     if (q.isEmpty) return _loadCategory(_category);
     setState(() {
       _searchQuery = q;
       _loading = true;
+      _hasMore = false;
       _error = null;
     });
     try {
-      final results = await RadioService.instance.search(q);
+      final results = await RadioService.instance.search(q, countryCode: _country?.code, offset: 0, limit: 120);
       final lower = q.toLowerCase();
       final mine = [
         for (final s in RadioLibrary.custom.value)
@@ -94,6 +161,7 @@ class _RadioPageState extends State<RadioPage> {
       if (!mounted || _searchQuery != q) return;
       setState(() {
         _stations = RadioService.dedupeStations([...mine, ...results]);
+        _hasMore = results.length >= 120;
         _loading = false;
       });
     } catch (_) {
@@ -108,7 +176,7 @@ class _RadioPageState extends State<RadioPage> {
   static bool _isLocal(RadioCategory c) => c == RadioCategory.favorites || c == RadioCategory.recents || c == RadioCategory.custom;
 
   List<RadioStation> _shown() {
-    if (_searchQuery.isNotEmpty) return _stations;
+    if (_searchQuery.isNotEmpty || _country != null) return _stations;
     return switch (_category) {
       RadioCategory.favorites => RadioLibrary.favorites.value,
       RadioCategory.recents => RadioLibrary.recents.value,
@@ -144,8 +212,19 @@ class _RadioPageState extends State<RadioPage> {
               sliver: SliverToBoxAdapter(
                 child: SectionHeader(
                   title: tr('Radio'),
-                  subtitle: tr('Live stations from around the world, SomaFM and your own streams'),
-                  trailing: PillButton(label: phone ? tr('Add') : tr('Add a stream'), icon: Icons.add_rounded, onTap: _addStream),
+                  subtitle: tr('99,000+ live stations worldwide (Radio Browser), SomaFM and your own streams'),
+                  trailing: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      PillButton(
+                        label: _country != null ? _country!.name : tr('Country'),
+                        icon: Icons.public_rounded,
+                        onTap: _pickCountry,
+                      ),
+                      PillButton(label: phone ? tr('Add') : tr('Add a stream'), icon: Icons.add_rounded, onTap: _addStream),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -195,7 +274,7 @@ class _RadioPageState extends State<RadioPage> {
                         final cat = RadioCategory.values[i];
                         return FilterChipPill(
                           label: _chipLabel(cat),
-                          selected: _searchQuery.isEmpty && _category == cat,
+                          selected: _searchQuery.isEmpty && _country == null && _category == cat,
                           tab: true,
                           onTap: () => _loadCategory(cat),
                         );
@@ -299,7 +378,7 @@ class _RadioPageState extends State<RadioPage> {
                 ),
               ),
             SliverPadding(
-            padding: EdgeInsetsDirectional.fromSTEB(inset, 0, right, pageBottom(context)),
+            padding: EdgeInsetsDirectional.fromSTEB(inset, 0, right, _hasMore ? 18 : pageBottom(context)),
             sliver: SliverGrid.builder(
               gridDelegate: _grid(phone),
               itemCount: stations.length,
@@ -318,7 +397,21 @@ class _RadioPageState extends State<RadioPage> {
                 );
               },
             ),
-          )]);
+          ),
+            if (_hasMore)
+              SliverPadding(
+                padding: EdgeInsetsDirectional.fromSTEB(inset, 0, right, pageBottom(context)),
+                sliver: SliverToBoxAdapter(
+                  child: Center(
+                    child: PillButton(
+                      label: _loadingMore ? tr('Loading…') : tr('Load more stations'),
+                      icon: Icons.expand_more_rounded,
+                      onTap: _loadingMore ? () {} : _loadMore,
+                    ),
+                  ),
+                ),
+              ),
+          ]);
         },
       ),
     ];
@@ -712,4 +805,78 @@ class _AddStreamDialogState extends State<_AddStreamDialog> {
       TextButton(onPressed: _add, child: Text(tr('Add and play'), style: const TextStyle(fontWeight: FontWeight.w700))),
     ],
   );
+}
+
+class _RadioCountryDialog extends StatefulWidget {
+  const _RadioCountryDialog({required this.countries, this.selected});
+  final List<({String name, String code, int count})> countries;
+  final String? selected;
+
+  @override
+  State<_RadioCountryDialog> createState() => _RadioCountryDialogState();
+}
+
+class _RadioCountryDialogState extends State<_RadioCountryDialog> {
+  final _ctl = TextEditingController();
+  String _q = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _ctl.addListener(() => setState(() => _q = _ctl.text.trim().toLowerCase()));
+  }
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  static String _flag(String code) {
+    final c = code.toUpperCase();
+    if (c.length != 2) return '🌍';
+    return String.fromCharCodes([0x1F1E6 + (c.codeUnitAt(0) - 65), 0x1F1E6 + (c.codeUnitAt(1) - 65)]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = [
+      for (final c in widget.countries)
+        if (_q.isEmpty || c.name.toLowerCase().contains(_q) || c.code.toLowerCase().contains(_q)) c,
+    ];
+    return CineAniPlexAlertDialog(
+      backgroundColor: CineAniPlexColors.surfaceHi,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      title: Text(tr('Choose a country ({n})', {'n': widget.countries.length}), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+      content: SizedBox(
+        width: 420,
+        height: 440,
+        child: Column(
+          children: [
+            CineAniPlexSearchField(controller: _ctl, hint: tr('Search country')),
+            const SizedBox(height: 10),
+            Expanded(
+              child: ListView.builder(
+                itemCount: shown.length,
+                itemBuilder: (ctx, i) {
+                  final c = shown[i];
+                  return ListTile(
+                    dense: true,
+                    selected: widget.selected == c.code,
+                    leading: Text(_flag(c.code), style: const TextStyle(fontSize: 20)),
+                    title: ownText(c.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    trailing: Text('${c.count}', style: TextStyle(color: CineAniPlexColors.textDim, fontWeight: FontWeight.w700)),
+                    onTap: () => Navigator.of(ctx).pop(c),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(tr('Close'))),
+      ],
+    );
+  }
 }

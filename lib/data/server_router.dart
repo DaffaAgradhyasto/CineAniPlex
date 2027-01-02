@@ -13,6 +13,8 @@ abstract final class ServerRouter {
   static String _lastActive = _primaryAccountServer;
   static final listeners = <void Function(String)>[];
 
+  static bool isPrimary(String url) => url.startsWith(_primaryAccountServer);
+
   static String get active {
     final downUntil = _primaryDownUntil;
     if (downUntil != null && DateTime.now().isBefore(downUntil) && _defaultAccountServers.length > 1) {

@@ -20,6 +20,8 @@ enum RadioCategory {
   classical('Classical'),
   news('News & Talk'),
   top('World Top'),
+  mostClicked('Most Played'),
+  random('Random'),
   favorites('Favorites'),
   recents('Recent'),
   custom('My Streams');
@@ -125,13 +127,49 @@ class RadioService {
       case RadioCategory.news:
         return _cached('news', forceRefresh, () => _fetchRbPath('/json/stations/bytagexact/news?order=votes&reverse=true&hidebroken=true&limit=50'));
       case RadioCategory.top:
-        return _cached('top', forceRefresh, () => _fetchRbPath('/json/stations/topvote?limit=75&hidebroken=true'));
+        return _cached('top', forceRefresh, () => _fetchRbPath('/json/stations/topvote?limit=150&hidebroken=true'));
+      case RadioCategory.mostClicked:
+        return _cached('mostClicked', forceRefresh, () => _fetchRbPath('/json/stations/topclick?limit=150&hidebroken=true'));
+      case RadioCategory.random:
+        return _fetchRbPath('/json/stations/search?order=random&hidebroken=true&limit=100');
       case RadioCategory.favorites:
       case RadioCategory.recents:
       case RadioCategory.custom:
         return const [];
     }
   }
+
+  /// Fetches all countries in Radio Browser (~200+ countries, ~99k+ live stations worldwide).
+  Future<List<({String name, String code, int count})>> fetchCountries({bool forceRefresh = false}) async {
+    Object? lastErr;
+    for (final host in _rbHosts) {
+      try {
+        final uri = Uri.parse('https://$host/json/countries?order=stationcount&reverse=true&hidebroken=true');
+        final resp = await _client.get(uri, headers: _headers).timeout(const Duration(seconds: 12));
+        if (resp.statusCode != 200) continue;
+        final decoded = json.decode(utf8.decode(resp.bodyBytes));
+        if (decoded is! List) continue;
+        final out = <({String name, String code, int count})>[];
+        for (final raw in decoded) {
+          if (raw is! Map) continue;
+          final code = '${raw['iso_3166_1'] ?? ''}'.trim().toUpperCase();
+          final name = '${raw['name'] ?? code}'.trim();
+          final count = (raw['stationcount'] as num?)?.toInt() ?? 0;
+          if (code.length == 2 && name.isNotEmpty && count > 0) {
+            out.add((name: name, code: code, count: count));
+          }
+        }
+        return out;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    throw Exception('Failed loading Radio Browser countries: $lastErr');
+  }
+
+  /// Fetches a page of stations for a specific country code (ISO-2).
+  Future<List<RadioStation>> browseByCountry(String countryCode, {int offset = 0, int limit = 120}) =>
+      _fetchRbPath('/json/stations/bycountrycodeexact/${Uri.encodeComponent(countryCode.toUpperCase())}?order=votes&reverse=true&hidebroken=true&offset=$offset&limit=$limit');
 
   Future<List<RadioStation>> _somafmMatching(List<String> ids) async {
     try {
@@ -156,8 +194,8 @@ class RadioService {
         },
       );
 
-  /// Searches across Radio Browser and cached SomaFM channels.
-  Future<List<RadioStation>> search(String query, {String? tag, String? countryCode}) async {
+  /// Searches across Radio Browser and cached SomaFM channels (with optional pagination offset).
+  Future<List<RadioStation>> search(String query, {String? tag, String? countryCode, int offset = 0, int limit = 120}) async {
     final q = query.trim();
     if (q.isEmpty && (tag == null || tag.isEmpty) && (countryCode == null || countryCode.isEmpty)) {
       return browse(RadioCategory.featured);
@@ -166,7 +204,8 @@ class RadioService {
       'order': 'votes',
       'reverse': 'true',
       'hidebroken': 'true',
-      'limit': '60',
+      'offset': '$offset',
+      'limit': '$limit',
       if (q.isNotEmpty) 'name': q,
       if (tag != null && tag.isNotEmpty) 'tag': tag,
       if (countryCode != null && countryCode.isNotEmpty) 'countrycode': countryCode.toUpperCase(),

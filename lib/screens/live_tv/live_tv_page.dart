@@ -28,6 +28,7 @@ import 'live_tv_pages.dart';
 import 'live_tv_player_page.dart' show openLivePlayer;
 import 'matches_view.dart';
 import 'portal_browser_page.dart';
+import 'world_tv_view.dart';
 import '../../widgets/ambient.dart';
 import '../../widgets/liquid.dart';
 
@@ -109,6 +110,7 @@ class _LiveTvPageState extends State<LiveTvPage> {
                       padding: EdgeInsetsDirectional.only(start: inset - 9, end: right),
                       options: [
                         (5, tr('On now'), 0),
+                        (6, tr('World TV'), 0),
                         (4, tr('Favorites'), LiveFavorites.saved.value.length),
                         (3, tr('Matches'), 0),
                         (0, tr('Channels'), 0),
@@ -141,6 +143,7 @@ class _LiveTvPageState extends State<LiveTvPage> {
                     ),
                   ),
                 ],
+                6 => [WorldTvView(inset: inset, right: right)],
                 4 => _favorites(context, inset, right),
                 3 => [const SliverToBoxAdapter(child: MatchesView())],
                 1 => _portals(context, inset, right),

@@ -67,6 +67,7 @@ import '../novel/novels_page.dart';
 import '../audiobooks/audiobooks_page.dart';
 import '../music/music_shell.dart';
 import '../radio/radio_page.dart';
+import '../webcams/webcams_page.dart';
 import '../profile/profile_page.dart';
 import '../search/search_page.dart';
 import '../servers/servers_page.dart';
@@ -127,6 +128,7 @@ Widget _tabRoot(NavItem item) => switch (item.id) {
       'audiobooks' => const AudiobooksPage(),
       'radio' => const RadioPage(),
       'live' => const LiveTvPage(),
+      'webcams' => const WebcamsPage(),
       _ => _PlaceholderPage(item: item),
     };
 
