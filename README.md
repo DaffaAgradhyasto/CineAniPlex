@@ -484,7 +484,7 @@ CineAniPlex is a player and a browser. It doesn't host, store or distribute any 
 
 CineAniPlex is free software, released under the GNU General Public License, version 3. The full text is in [LICENSE](LICENSE).
 
-Copyright (C) 2026 the CineAniPlex authors.
+Copyright (C) 2027 the CineAniPlex authors.
 
 This program is distributed in the hope that it will be useful, but without any warranty; without even the implied warranty of merchantability or fitness for a particular purpose. See the licence for details.
 
