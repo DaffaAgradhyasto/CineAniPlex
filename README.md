@@ -16,7 +16,7 @@
 <p align="center">
   <a href="https://github.com/DaffaAgradhyasto/CineAniPlex/releases/latest"><img alt="Latest version" src="https://img.shields.io/github/v/release/DaffaAgradhyasto/CineAniPlex?label=version&color=ffa53a"></a>
   <a href="LICENSE"><img alt="Licence: GPL-3.0" src="https://img.shields.io/badge/licence-GPL--3.0-ffa53a"></a>
-  <a href="https://t.me/+A-frD90yXPQ4OTg1"><img alt="Telegram" src="https://img.shields.io/badge/-join2-ffa53a"></a>
+  <a href="https://t.me/+A-frD90yXPQ4OTg1"><img alt="Telegram" src="https://img.shields.io/badge/-Telegram-ffa53a"></a>
 </p>
 
 <p align="center"><img src="branding/screenshots/home.webp" alt="CineAniPlex's home screen" width="100%"></p>
